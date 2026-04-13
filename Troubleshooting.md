@@ -1,0 +1,65 @@
+# Troubleshooting
+
+First step for any issue: run `longhand doctor`. It reports database, hook, MCP, and index health in one shot.
+
+<!-- TODO: expand each section with root-cause explanation and exact fix -->
+
+## Ingest
+
+### "No sessions found"
+<!-- TODO: check ~/.claude/projects/ exists and contains JSONL files -->
+
+### Ingest is slow on first run
+<!-- TODO: embedding generation is the bottleneck; one-time cost -->
+
+### Ingest crashes midway
+<!-- TODO: resume behavior, how to find the last good session, manual recovery -->
+
+---
+
+## Hooks
+
+### SessionEnd hook didn't fire
+<!-- TODO: verify entry in ~/.claude/settings.json, check Claude Code version compatibility -->
+
+### UserPromptSubmit hook injecting too much / too little
+<!-- TODO: tune hook.min_relevance and hook.max_inject_chars — see Configuration -->
+
+---
+
+## MCP
+
+### Claude doesn't see Longhand's tools
+<!-- TODO: restart Claude after `longhand mcp install`; verify MCP config entry -->
+
+### MCP server crashes on startup
+<!-- TODO: check logs, Python version, missing deps -->
+
+---
+
+## Recall
+
+### `recall` returns nothing
+<!-- TODO: try broader query; confirm sessions were actually ingested via `longhand sessions` -->
+
+### First `recall` is slow, subsequent are fast
+<!-- TODO: ChromaDB lazy-loads embedding model; expected behavior -->
+
+### Project matching returns the wrong project
+<!-- TODO: use `match_project` directly, tune aliases in the project record -->
+
+---
+
+## Storage
+
+### Database file is huge
+<!-- TODO: how to prune, how to vacuum, what drives size -->
+
+### Embedding index seems stale
+<!-- TODO: `longhand analyze --all` to rebuild -->
+
+---
+
+## Still stuck
+
+Open an issue at [github.com/Wynelson94/longhand/issues](https://github.com/Wynelson94/longhand/issues) with the output of `longhand doctor` and whatever command you ran. Include your OS, Python version, and Claude Code version.

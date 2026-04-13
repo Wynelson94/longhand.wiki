@@ -1,0 +1,16 @@
+### Start here
+- [Home](Home)
+- [Getting Started](Getting-Started)
+
+### Reference
+- [CLI Reference](CLI-Reference)
+- [MCP Tools Reference](MCP-Tools-Reference)
+- [Configuration](Configuration)
+
+### Internals
+- [Architecture](Architecture)
+- [Security](Security)
+
+### Project
+- [Troubleshooting](Troubleshooting)
+- [Roadmap](Roadmap)
