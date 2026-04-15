@@ -41,12 +41,14 @@ Your past sessions are already on disk, written by Claude Code itself, in JSONL 
 ## 30-second install
 
 ```bash
-pip install -e .
+pip install longhand
 longhand setup
 longhand recall "that stripe webhook bug from last week"
 ```
 
 That's it. `longhand setup` ingests your existing Claude Code history, installs the SessionEnd hook so new sessions auto-ingest, registers the MCP server so Claude can call `recall` during live sessions, and runs `longhand doctor` to verify everything wired correctly.
+
+To upgrade later: `pip install -U longhand`.
 
 ---
 

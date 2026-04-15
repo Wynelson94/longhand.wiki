@@ -16,18 +16,28 @@ If you've never run Claude Code, there's nothing for Longhand to ingest. Come ba
 ## Install
 
 ```bash
-git clone https://github.com/Wynelson94/longhand.git
-cd longhand
-pip install -e .
+pip install longhand
 ```
-
-`pip install -e .` installs in editable mode so you can pull updates with `git pull` without reinstalling.
 
 Confirm the CLI is on your PATH:
 
 ```bash
 longhand --version
 ```
+
+To upgrade later, run `pip install -U longhand`.
+
+### Developer install (from source)
+
+If you want to hack on Longhand itself, clone the repo and use editable mode:
+
+```bash
+git clone https://github.com/Wynelson94/longhand.git
+cd longhand
+pip install -e .
+```
+
+`pip install -e .` installs in editable mode so you can pull updates with `git pull` without reinstalling.
 
 ---
 
