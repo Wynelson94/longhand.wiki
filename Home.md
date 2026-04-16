@@ -19,7 +19,7 @@ Your past sessions are already on disk, written by Claude Code itself, in JSONL 
 ## Start here
 
 - **[Getting Started](Getting-Started)** — install, setup, first recall in under 5 minutes
-- **[MCP Tools Reference](MCP-Tools-Reference)** — the 16 tools Claude agents can call, with a decision tree
+- **[MCP Tools Reference](MCP-Tools-Reference)** — the 17 tools Claude agents can call, with a decision tree and [token budget](MCP-Tools-Reference#token-budget)
 - **[CLI Reference](CLI-Reference)** — the 21 commands you can run from the terminal
 
 ## Going deeper
@@ -52,8 +52,16 @@ To upgrade later: `pip install -U longhand`.
 
 ---
 
+## Token cost
+
+The most common question: *does Longhand consume a lot of tokens when Claude uses it?*
+
+**No — every MCP tool is capped by design.** A full `recall` across 100+ sessions returns ~4K tokens. Reading one raw session JSONL directly costs 10–50× more. Longhand itself makes zero API calls; the only tokens consumed are the MCP payload Claude reads back. Full breakdown, per-tool caps, and tuning knobs: **[MCP Tools Reference → Token budget](MCP-Tools-Reference#token-budget)**.
+
+---
+
 ## Current status
 
-v0.5.1 — stable, daily-driver tested, security-audited (zero critical findings). Validated against 107 real Claude Code sessions, 53,668 events, 665 git operations, 376 problem→fix episodes, 299 conversation segments across 37 inferred projects. 86 unit tests passing.
+v0.5.8 — stable, daily-driver tested, security-audited (zero critical findings). Validated against 107 real Claude Code sessions, 53,668 events, 665 git operations, 376 problem→fix episodes, 299 conversation segments across 37 inferred projects. 140 unit tests passing.
 
 Main repo: [github.com/Wynelson94/longhand](https://github.com/Wynelson94/longhand)

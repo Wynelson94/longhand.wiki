@@ -1,8 +1,43 @@
 # MCP Tools Reference
 
-Longhand exposes 16 tools to Claude agents via the MCP protocol. This page is the authoritative reference: what each tool does, when to reach for it, and which tools to avoid using together.
+Longhand exposes 17 tools to Claude agents via the MCP protocol. This page is the authoritative reference: what each tool does, when to reach for it, and which tools to avoid using together.
 
 If you're writing prompts or building agents that talk to Longhand, the decision tree below is the most important section. Wrong tool choice is the biggest source of wasted tokens in recall flows.
+
+---
+
+## Token budget
+
+Every tool caps its own output. The response truncates and appends a pagination hint before Claude ever sees it, so **the token cost per tool call is bounded by the cap — not by your history size.** A recall over 1,000 sessions costs the same as one over 10.
+
+| Tool | Default output cap | Rough token equivalent |
+|---|---:|---:|
+| `search` | 12,000 chars | ~3,000 tokens |
+| `recall` | 16,000 chars | ~4,000 tokens |
+| `recall_project_status` | 16,000 chars | ~4,000 tokens |
+| `get_session_timeline` | 16,000 chars | ~4,000 tokens |
+| `get_latest_events` | 16,000 chars | ~4,000 tokens |
+| `get_session_commits`, `find_commits` | 12,000 chars | ~3,000 tokens |
+| `list_sessions`, `list_projects` | 16,000 chars | ~4,000 tokens |
+| `search_in_context` | 20,000 chars | ~5,000 tokens |
+| Absolute ceiling (`MAX_OUTPUT_CHARS`) | 200,000 chars | ~50,000 tokens |
+
+### Why this matters
+
+- **Reading one raw session JSONL directly:** 50K–200K tokens per session (Claude Code sessions are typically 1–5MB each).
+- **Bigger-context-window approaches:** every prompt pays the full history, every time.
+- **Summarizer-based memory tools:** cheap per-query but they already threw away the thinking blocks.
+
+Longhand is flat-cost, bounded, and makes zero API calls of its own. The only tokens consumed are the MCP payload Claude reads back.
+
+### Tuning knobs
+
+- **`max_chars`** — every tool accepts this parameter. Lower it per-call to shrink payloads further.
+- **`summary_only: true`** — on `get_session_timeline`, drops the `content` field and shrinks payloads ~10×.
+- **`limit` / `tail` / `offset`** — bound the number of events returned rather than the character count.
+- **Filters (`session_id`, `project_name`, `file_path_contains`, `event_type`, `tool_name`)** — narrowing the search surface reduces noise and keeps results relevant inside the cap.
+
+The absolute ceiling (`MAX_OUTPUT_CHARS = 200_000`) protects Claude from ever receiving a response large enough to blow out its context window — even if a future tool's default cap is raised.
 
 ---
 
