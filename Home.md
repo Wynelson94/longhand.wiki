@@ -48,7 +48,19 @@ longhand recall "that stripe webhook bug from last week"
 
 That's it. `longhand setup` ingests your existing Claude Code history, installs the SessionEnd hook so new sessions auto-ingest, registers the MCP server so Claude can call `recall` during live sessions, and runs `longhand doctor` to verify everything wired correctly.
 
-To upgrade later: `pip install -U longhand`.
+## Upgrading
+
+```bash
+pip install --upgrade longhand
+```
+
+**Coming from 0.5.9 or earlier?** v0.5.10 changed how episode summaries are extracted to make recall work on intent-framed queries (e.g. *"the auth bug"*, *"that migration problem"*). Your existing episode store was extracted with the old rules — run this once to rebuild it in place:
+
+```bash
+longhand reanalyze
+```
+
+Takes about 1 minute per 100 sessions. Idempotent, safe to re-run, non-destructive (sessions whose JSONL transcript has been rotated by Claude Code are skipped; their existing episodes stay). Without this step, semantic recall on stored history returns weaker matches even though new sessions get the rich extraction.
 
 ---
 
@@ -62,6 +74,6 @@ The most common question: *does Longhand consume a lot of tokens when Claude use
 
 ## Current status
 
-v0.5.8 — stable, daily-driver tested, security-audited (zero critical findings). Validated against 107 real Claude Code sessions, 53,668 events, 665 git operations, 376 problem→fix episodes, 299 conversation segments across 37 inferred projects. 140 unit tests passing.
+v0.5.10 — stable, daily-driver tested, security-audited (zero critical findings). Validated against 107 real Claude Code sessions, 53,668 events, 665 git operations, 376 problem→fix episodes, 299 conversation segments across 37 inferred projects. 170 unit tests passing.
 
 Main repo: [github.com/Wynelson94/longhand](https://github.com/Wynelson94/longhand)
