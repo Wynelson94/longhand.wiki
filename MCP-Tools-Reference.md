@@ -105,7 +105,7 @@ Grouped by use case.
 | Tool | Purpose |
 |------|---------|
 | `recall` | **Start here for "do you remember" queries.** Fuzzy time parsing, project matching, episode retrieval in one call. Returns projects, episodes (problem→fix pairs), diffs, verbatim thinking blocks, reconstructed file states, and a prebuilt markdown narrative. |
-| `recall_project_status` | "Where did we leave off on X?" Returns recent commits, unresolved issues, last outcome, conversation context. Git-aware when git data exists. |
+| `recall_project_status` | "Where did we leave off on X?" Returns recent commits, unresolved issues, last outcome, conversation context, and a drift check. Git-aware when git data exists. As of v0.6.0, the response also includes `session_count_indexed`, `session_count_on_disk`, `last_ingested_at`, `last_transcript_mtime`, `stale`, and `stale_reason` — when `stale: true`, there are on-disk transcripts that aren't ingested yet for this project, and the narrative is prefixed with a `⚠` pointing at `longhand reconcile --fix`. |
 | `match_project` | Fuzzy project matching by name, category, or description. Useful for disambiguation when a query could match multiple projects. |
 | `list_projects` | Browse all inferred projects. Compact by default, verbose mode includes aliases, keywords, and languages. |
 

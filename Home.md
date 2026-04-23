@@ -54,13 +54,15 @@ That's it. `longhand setup` ingests your existing Claude Code history, installs 
 pip install --upgrade longhand
 ```
 
-**Coming from 0.5.9 or earlier?** v0.5.10 changed how episode summaries are extracted to make recall work on intent-framed queries (e.g. *"the auth bug"*, *"that migration problem"*). Your existing episode store was extracted with the old rules — run this once to rebuild it in place:
+**Coming from 0.5.x?** v0.6.0 fixed two failure modes that could cause `recall_project_status` to miss real sessions: multi-project sessions were attributed to `$HOME` (because project inference only looked at the first-event cwd), and there was no reconciliation for transcripts whose SessionEnd hook failed silently. Run this once to replay your history with the corrected logic:
 
 ```bash
-longhand reanalyze
+longhand reconcile --fix
 ```
 
-Takes about 1 minute per 100 sessions. Idempotent, safe to re-run, non-destructive (sessions whose JSONL transcript has been rotated by Claude Code are skipped; their existing episodes stay). Without this step, semantic recall on stored history returns weaker matches even though new sessions get the rich extraction.
+Idempotent. Prints a summary of drift (how many sessions were un-ingested, how many had `project_id IS NULL`) and, with `--fix`, re-ingests those buckets using the improved attribution. Typical throughput: ~1–2 sessions/sec.
+
+**Coming from 0.5.8 or earlier?** Chain the upgrades — `longhand reconcile --fix && longhand reanalyze`. The first replays attribution; the second rebuilds episode summaries for the intent-framed-query improvements shipped in v0.5.10.
 
 ---
 
@@ -74,6 +76,6 @@ The most common question: *does Longhand consume a lot of tokens when Claude use
 
 ## Current status
 
-v0.5.10 — stable, daily-driver tested, security-audited (zero critical findings). Validated against 107 real Claude Code sessions, 53,668 events, 665 git operations, 376 problem→fix episodes, 299 conversation segments across 37 inferred projects. 170 unit tests passing.
+v0.6.0 — stable, daily-driver tested, security-audited (zero critical findings). Validated against 131+ real Claude Code sessions across 40+ inferred projects. 182 unit tests passing.
 
 Main repo: [github.com/Wynelson94/longhand](https://github.com/Wynelson94/longhand)

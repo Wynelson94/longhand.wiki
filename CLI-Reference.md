@@ -21,6 +21,9 @@ Verify installation. Checks database, hooks, MCP registration, index health. Fir
 ### `longhand ingest [path]`
 Discover and parse Claude Code JSONL files into SQLite + ChromaDB. Incremental by default.
 
+### `longhand reconcile [--fix]`
+Reconcile on-disk transcripts against the `sessions` table. Prints a summary of three buckets: fully indexed, ingested but `project_id IS NULL`, missing from sessions. With `--fix`, re-ingests the last two buckets using current project-inference logic — useful after upgrading to v0.6.0, or any time you suspect a `SessionEnd` hook failure left gaps. Idempotent; safe to run any time. *New in v0.6.0.*
+
 ### `longhand analyze [--all]`
 Re-run extractors and analysis on existing sessions. Use `--all` after upgrading to re-process historical data with new logic.
 
