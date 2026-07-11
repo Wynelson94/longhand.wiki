@@ -4,8 +4,8 @@ Longhand's threat model, trust boundaries, and hardening live in [SECURITY.md](h
 
 ## TL;DR
 
-- **Local-only.** No network calls from the core pipeline. Your data never leaves your machine.
-- **No subprocess execution.** Longhand never shells out based on content from JSONL files.
+- **Local-only.** Nothing you stored ever leaves your machine. Network activity is limited to the one-time embedding-model download, an optional once-daily version check against pypi.org (interactive CLI only — never hooks or the MCP server, test-enforced; `LONGHAND_NO_UPDATE_CHECK=1` disables it), and commands you explicitly run.
+- **No shell, ever.** The only subprocesses are fixed, list-form argv (`launchctl`, detached `python -m longhand …` workers) — nothing derived from JSONL content is ever executed.
 - **Parameterized SQL everywhere.** No string concatenation in queries. Every filter goes through bind parameters.
 - **Read-only on source files.** `~/.claude/projects/` is never written to.
 - **Fail-open hooks.** A Longhand crash doesn't block Claude Code.

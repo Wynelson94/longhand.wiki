@@ -1,8 +1,10 @@
 # MCP Tools Reference
 
-Longhand exposes 17 tools to Claude agents via the MCP protocol. This page is the authoritative reference: what each tool does, when to reach for it, and which tools to avoid using together.
+Longhand exposes **13 active tools** to Claude agents via the MCP protocol (plus six deprecated aliases that keep answering through 0.x — see the table at the bottom). This page is the authoritative reference: what each tool does, when to reach for it, and which tools to avoid using together.
 
 If you're writing prompts or building agents that talk to Longhand, the decision tree below is the most important section. Wrong tool choice is the biggest source of wasted tokens in recall flows.
+
+*Current as of v0.13.0.*
 
 ---
 
@@ -13,13 +15,11 @@ Every tool caps its own output. The response truncates and appends a pagination 
 | Tool | Default output cap | Rough token equivalent |
 |---|---:|---:|
 | `search` | 12,000 chars | ~3,000 tokens |
-| `recall` | 16,000 chars | ~4,000 tokens |
-| `recall_project_status` | 16,000 chars | ~4,000 tokens |
+| `search` in context mode (`context_events`) | 20,000 chars | ~5,000 tokens |
+| `recall`, `recall_project_status` | 16,000 chars | ~4,000 tokens |
 | `get_session_timeline` | 16,000 chars | ~4,000 tokens |
-| `get_latest_events` | 16,000 chars | ~4,000 tokens |
-| `get_session_commits`, `find_commits` | 12,000 chars | ~3,000 tokens |
+| `find_commits` | 12,000 chars | ~3,000 tokens |
 | `list_sessions`, `list_projects` | 16,000 chars | ~4,000 tokens |
-| `search_in_context` | 20,000 chars | ~5,000 tokens |
 | Absolute ceiling (`MAX_OUTPUT_CHARS`) | 200,000 chars | ~50,000 tokens |
 
 ### Why this matters
@@ -46,19 +46,19 @@ The absolute ceiling (`MAX_OUTPUT_CHARS = 200_000`) protects Claude from ever re
 Start here when deciding which tool to call:
 
 ### 1. "Do you remember when..."
-**Use `recall` first.** It handles fuzzy time parsing, project matching, and episode retrieval in a single call. Do not manually search and paginate — `recall` was built for this exact use case.
+**Use `recall` first.** It handles fuzzy time parsing, project matching, and retrieval in a single call, returning a narrative built from conversation segments and session timelines — plus high-precision problem→fix episodes when the work left clean evidence. Do not manually search and paginate — `recall` was built for this exact use case.
 
 ### 2. "Find X in session Y" (you know the session)
-**Use `search_in_context`.** Pass the session_id plus a natural language query. Returns semantic matches WITH surrounding conversation context (N events before and after each match). Do NOT paginate `get_session_timeline` manually looking for something.
+**Use `search` with `session_id` + `context_events`.** Returns semantic matches WITH surrounding conversation context (N events before and after each match). Do NOT paginate `get_session_timeline` manually looking for something.
 
 ### 3. "What happened in session X?" (you don't know what you're looking for)
-**Use `get_session_timeline` with `summary_only: true` first** to scan the shape of the session. Then drill in with `search_in_context` once you know what to look for.
+**Use `get_session_timeline` with `summary_only: true` first** to scan the shape of the session, then drill in with `search` (`session_id` + `context_events`) once you know what to look for. Use `tail: N` for how the session ended or the latest events.
 
 ### 4. "What file did we edit?" or "Show me that file at that point"
-**Use `get_file_history`** for chronological edit list across all sessions. **Use `replay_file`** to reconstruct exact file state at any point in any session.
+**Use `get_file_history`** for the chronological edit list across all sessions. **Use `replay_file`** to reconstruct exact file state at any point in any session.
 
 ### 5. "What did we commit?"
-**Use `find_commits`** for cross-session commit search (by message, hash prefix, or branch). **Use `get_session_commits`** for every git operation in one specific session.
+**Use `find_commits`.** Pass a `query` for cross-session commit search (by message, hash prefix, or branch); pass a `session_id` with no query for every git operation in that session, chronologically.
 
 ### 6. "Where did we leave off on project X?"
 **Use `recall_project_status`** with the project name. Returns recent commits, unresolved issues, last session outcome, and conversation context in one call. Git-aware when git data exists, degrades gracefully without it.
@@ -69,9 +69,10 @@ Start here when deciding which tool to call:
 
 Avoid these — they waste tokens and return worse results:
 
-- **Never paginate `get_session_timeline` in a loop** looking for something specific. Use `search_in_context` or `search` with a `session_id` filter instead.
+- **Never paginate `get_session_timeline` in a loop** looking for something specific. Use `search` with `session_id` + `context_events` instead.
 - **Never use `search` without `session_id`** when you already know which session to look in. Unscoped search returns noise from all sessions.
 - **Never skip `recall`** for "do you remember" questions. Manually stitching together `list_sessions` + `search` + `get_session_timeline` does worse than what `recall` does natively.
+- **Don't call the deprecated names** (`search_in_context`, `get_latest_events`, `get_project_timeline`, `get_session_commits`, `get_episode`, `match_project`). They still answer — with a migration preamble — but the surviving tools take the same parameters directly.
 
 ---
 
@@ -79,16 +80,16 @@ Avoid these — they waste tokens and return worse results:
 
 ### Pattern A — Find a discussion in a known session (2-3 calls max)
 1. `list_sessions` → identify the session
-2. `search_in_context(session_id, query)` → find the discussion with surrounding context
-3. (Optional) `get_session_timeline` at a specific offset if you need more surrounding context
+2. `search(session_id, query, context_events)` → find the discussion with surrounding context
+3. (Optional) `get_session_timeline` at a specific offset if you need even more surrounding context
 
 ### Pattern B — Recall past work across sessions (1-2 calls)
-1. `recall(query)` → get projects, episodes, narrative
-2. (Optional) `search_in_context` to read the raw conversation around an episode
+1. `recall(query)` → projects, narrative, and any high-precision episodes
+2. (Optional) `search(session_id, context_events)` to read the raw conversation around a result
 
 ### Pattern C — Pick up a project where you left off (1 call)
 1. `recall_project_status(project)` → recent commits, unresolved issues, last outcome, conversation context
-2. (Optional) `search_in_context` to drill into a specific session from the results
+2. (Optional) `search(session_id, ...)` to drill into a specific session from the results
 
 ### Pattern D — Investigate a file's history (2 calls)
 1. `get_file_history(file_path)` → every edit chronologically
@@ -96,7 +97,7 @@ Avoid these — they waste tokens and return worse results:
 
 ---
 
-## The 16 tools
+## The 13 tools
 
 Grouped by use case.
 
@@ -104,67 +105,80 @@ Grouped by use case.
 
 | Tool | Purpose |
 |------|---------|
-| `recall` | **Start here for "do you remember" queries.** Fuzzy time parsing, project matching, episode retrieval in one call. Returns projects, episodes (problem→fix pairs), diffs, verbatim thinking blocks, reconstructed file states, and a prebuilt markdown narrative. |
-| `recall_project_status` | "Where did we leave off on X?" Returns recent commits, unresolved issues, last outcome, conversation context, and a drift check. Git-aware when git data exists. As of v0.6.0, the response also includes `session_count_indexed`, `session_count_on_disk`, `last_ingested_at`, `last_transcript_mtime`, `stale`, and `stale_reason` — when `stale: true`, there are on-disk transcripts that aren't ingested yet for this project, and the narrative is prefixed with a `⚠` pointing at `longhand reconcile --fix`. |
-| `match_project` | Fuzzy project matching by name, category, or description. Useful for disambiguation when a query could match multiple projects. |
-| `list_projects` | Browse all inferred projects. Compact by default, verbose mode includes aliases, keywords, and languages. |
+| `recall` | **Start here for "do you remember" queries.** Fuzzy time parsing, project matching, and retrieval in one call. Returns a prebuilt markdown narrative from conversation segments and session timelines, plus matched projects and — when the work left clean problem→fix evidence — high-precision episodes with diffs, verbatim thinking blocks, and reconstructed file states. |
+| `recall_project_status` | "Where did we leave off on X?" Recent commits, unresolved issues, last outcome, conversation context, and a drift check (`stale` / `stale_reason` point at the `reconcile` tool when on-disk transcripts exceed what's indexed). |
+| `list_projects` | Browse all inferred projects (compact by default; `verbose: true` adds aliases/keywords/languages). Pass **`match`** for fuzzy candidates with scored reasons — "which project did you mean?" |
 
 ### Search
 
 | Tool | Purpose |
 |------|---------|
-| `search` | Semantic search across all events. Optional filters: `session_id`, `event_type`, `tool_name`, `file_path_contains`, `project_name`. Always use the most specific filter available to reduce noise. |
-| `search_in_context` | Semantic search within one known session, returning N events before and after each match. The right tool when you know WHICH session to look in but need to FIND a specific discussion. |
+| `search` | Semantic search across all events, with filters (`session_id`, `event_type`, `tool_name`, `file_path_contains`, `project_id`/`project_name`). Pass **`context_events`** with a `session_id` to get each match wrapped in N surrounding events — the windowed-reading mode. Queries that name a project auto-scope to it (the payload says so via `auto_scoped_to`). |
 
 ### Session navigation
 
 | Tool | Purpose |
 |------|---------|
-| `list_sessions` | List recent sessions, optionally filtered by project. Entry point when you don't know the session ID yet. |
-| `get_session_timeline` | Chronological view of a session. Supports `tail`, `offset`, and `summary_only: true` for scanning without reading full content. |
-| `get_project_timeline` | Session-level timeline for a project — recent sessions with outcomes. Broader view than `get_session_timeline`. |
+| `list_sessions` | List recent sessions, optionally filtered by project path substring. Pass **`project_id`** (plus optional `since`/`until`) for that project's session timeline enriched with outcomes. |
+| `get_session_timeline` | Chronological view of a session. `tail: N` = the last N events (how it ended, the latest user message); `offset`/`limit` paginate; `summary_only: true` scans without content. |
 
 ### Problem→fix episodes
 
 | Tool | Purpose |
 |------|---------|
-| `find_episodes` | Structured search for problem→fix pairs. Filters: `project_ids`, `since`, `until`, `keyword`, `has_fix`. Use when you want raw episode rows instead of a narrative. |
-| `get_episode` | Full detail for one episode: diff, file state before and after, associated thinking blocks. |
+| `find_episodes` | Structured search for problem→fix pairs (`project_ids`, `since`/`until`, `keyword`, `has_fix`, `min_confidence`). Pass **`episode_id`** instead for full detail on one episode: referenced events, diff, and post-fix file state. |
 
 ### File reconstruction
 
 | Tool | Purpose |
 |------|---------|
 | `replay_file` | Reconstruct a file's exact state at any point in any past session. Deterministic — applies every edit in sequence from the JSONL. |
-| `get_file_history` | Every edit to a file across all sessions, chronologically. Broader view than `replay_file`. |
+| `get_file_history` | Every edit to a file across all sessions, chronologically. |
 
 ### Git operations
 
 | Tool | Purpose |
 |------|---------|
-| `get_session_commits` | All git operations (commits, pushes, checkouts, merges) in a single session. |
-| `find_commits` | Search all sessions by commit message, hash prefix, or branch name. |
+| `find_commits` | With a `query`: search all sessions by commit message, hash prefix, or branch name. With a `session_id` and no query: that session's full chronological git story (commits, pushes, checkouts, merges — including the failed ones `git log` never shows). |
 
-### Stats
+### Plans, stats, self-healing
 
 | Tool | Purpose |
 |------|---------|
-| `get_stats` | Storage footprint, session count, total events, vector index size. Useful for health checks. |
+| `list_plans` | Every Write/Edit to `~/.claude/plans/*.md` across your history, newest first — pair with `replay_file` to reconstruct an earlier version of a plan. |
+| `get_stats` | Storage footprint, session/event/project/episode counts, vector index size. Health check. |
+| `reconcile` | Re-ingest on-disk transcripts missing from the index (self-heal after a staleness banner). **Pass `fix` explicitly** — the implicit default is `true` today and flips to dry-run at v1.0. |
+
+---
+
+## Deprecated tools (removed from the listing at v1.0)
+
+All six still answer through 0.x — prefixed with a one-line migration note — and keep answering even after 1.0 removes them from the listing, so saved instructions never hard-fail.
+
+| Deprecated | Use instead |
+|---|---|
+| `search_in_context` | `search` + `context_events` (with `session_id`) |
+| `get_latest_events` | `get_session_timeline` + `tail` |
+| `get_project_timeline` | `list_sessions` + `project_id` (+ `since`/`until`) |
+| `get_session_commits` | `find_commits` + `session_id` (omit `query`) |
+| `get_episode` | `find_episodes` + `episode_id` |
+| `match_project` | `list_projects` + `match` |
 
 ---
 
 ## Key filters
 
-`search` and `search_in_context` accept these filters. Combine aggressively — specificity beats recall for almost every real query.
+`search` accepts these filters. Combine aggressively — specificity beats recall for almost every real query.
 
 - `session_id` — supports prefix matching (first 8 chars usually enough)
-- `event_type` — `user_message`, `assistant_text`, `tool_call`, `tool_result`, `thinking`, `system`
+- `context_events` — with `session_id`: wrap each match in its surrounding conversation
+- `event_type` — `user_message`, `assistant_text`, `assistant_thinking`, `tool_call`, `tool_result`
 - `tool_name` — `Bash`, `Edit`, `Write`, `Read`, `Grep`, etc.
 - `file_path_contains` — substring match on file path
-- `project_name` — filter to one inferred project
+- `project_id` / `project_name` — filter to one inferred project
 
 ---
 
 ## Output truncation
 
-Every tool truncates output to a character budget (default varies by tool, usually 16000-20000). When output is truncated, the tool returns a hint about how to paginate or narrow the query. If you hit a truncation warning, your next call should either narrow filters or use `offset` / `limit` parameters — not call the same tool again and hope for different results.
+Every tool truncates output to a character budget (default varies by tool, usually 12,000–20,000). When output is truncated, the tool returns a hint naming the parameters that actually exist on that tool. If you hit a truncation warning, your next call should narrow filters or use `offset` / `limit` / `tail` — not call the same tool again and hope for different results.

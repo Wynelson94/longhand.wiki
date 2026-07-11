@@ -1,6 +1,6 @@
 # CLI Reference
 
-Longhand exposes 21 commands via `longhand <command>`. This page documents every one with a one-line purpose, common flags, and an example.
+Longhand's commands, each with a one-line purpose. *Current as of v0.13.0* — run `longhand --help` for the always-true list.
 
 <!-- TODO: flesh out each command with full flag reference and example output -->
 
@@ -22,7 +22,7 @@ Verify installation. Checks database, hooks, MCP registration, index health. Fir
 Discover and parse Claude Code JSONL files into SQLite + ChromaDB. Incremental by default.
 
 ### `longhand reconcile [--fix]`
-Reconcile on-disk transcripts against the `sessions` table. Prints a summary of three buckets: fully indexed, ingested but `project_id IS NULL`, missing from sessions. With `--fix`, re-ingests the last two buckets using current project-inference logic — useful after upgrading to v0.6.0, or any time you suspect a `SessionEnd` hook failure left gaps. Idempotent; safe to run any time. *New in v0.6.0.*
+Reconcile on-disk transcripts against the `sessions` table. Prints a bucket summary (fully indexed, partially indexed, null-project, oversize-skipped, missing). With `--fix`, re-ingests what's missing using current project-inference logic — useful any time you suspect a hook failure left gaps (the `doctor` freshness and hook-error rows will tell you). Idempotent; safe to run any time.
 
 ### `longhand analyze [--all]`
 Re-run extractors and analysis on existing sessions. Use `--all` after upgrading to re-process historical data with new logic.
@@ -69,17 +69,15 @@ Show before/after diff for a single edit event.
 ### `longhand recall "<question>"`
 Proactive fuzzy recall. Time parsing + project match + episode search. The command you'll use most.
 
-### `longhand status <project-name>`
-Where did we leave off on X. Git-aware.
+### `longhand status` — the single resume command (git-status shape)
+Three modes, plus `--json` on all of them:
 
-### `longhand continue <session-id>`
-Pick up where you left off in a specific session.
+- **bare `status`** — recent-work digest: sessions, outcomes, projects, first asks (`--days N`, `-p <project>`, `--limit N`)
+- **`status <project-name>`** — where did we leave off on X. Git-aware.
+- **`status --session <session-id>`** — the tail of one session so you can pick up where you left off (`--events N`)
 
-### `longhand recap [--days N] [--project X]`
-What have I been up to lately.
-
-### `longhand patterns`
-What bugs you keep fixing — recurring problem patterns across sessions.
+### Deprecated resume commands (removed at v1.0)
+`longhand recap` → bare `status` · `longhand continue <id>` → `status --session <id>` · `longhand patterns` → `longhand recall "<topic>"`. All three still run through 0.x and print a pointer to their replacement.
 
 ### `longhand history <file>`
 Every edit to a file across all sessions, chronologically.
