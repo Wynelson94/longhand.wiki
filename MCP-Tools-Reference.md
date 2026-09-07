@@ -4,7 +4,7 @@ Longhand exposes **13 active tools** to Claude agents via the MCP protocol (plus
 
 If you're writing prompts or building agents that talk to Longhand, the decision tree below is the most important section. Wrong tool choice is the biggest source of wasted tokens in recall flows.
 
-*Current as of v0.13.0.*
+*Current as of v1.1.0.* Using Codex too? The four-tool **[shared server](#the-shared-server-longhand-shared-mcp)** is documented below.
 
 ---
 
@@ -62,6 +62,9 @@ Start here when deciding which tool to call:
 
 ### 6. "Where did we leave off on project X?"
 **Use `recall_project_status`** with the project name. Returns recent commits, unresolved issues, last session outcome, and conversation context in one call. Git-aware when git data exists, degrades gracefully without it.
+
+### 7. "What did I do in Codex?"
+Codex sessions live in the same archive with `codex:`-prefixed ids. This server lists and pages them (`list_sessions`, `get_session_timeline`) and `find_commits` sees commits made from Codex — but `recall` and semantic `search` only see a Codex session after `longhand codex-sync --semantic` has indexed it. For keyword questions, use the **[shared server](#the-shared-server-longhand-shared-mcp)**'s `search`; otherwise tell the user to run the semantic sync.
 
 ---
 
@@ -147,7 +150,22 @@ Grouped by use case.
 |------|---------|
 | `list_plans` | Every Write/Edit to `~/.claude/plans/*.md` across your history, newest first — pair with `replay_file` to reconstruct an earlier version of a plan. |
 | `get_stats` | Storage footprint, session/event/project/episode counts, vector index size. Health check. |
-| `reconcile` | Re-ingest on-disk transcripts missing from the index (self-heal after a staleness banner). **Pass `fix` explicitly** — the implicit default is `true` today and flips to dry-run at v1.0. |
+| `reconcile` | Re-ingest on-disk transcripts missing from the index (self-heal after a staleness banner). Dry run by default since 1.0 — **pass `fix: true`** to apply. With a Codex home present it also reports and, with `fix`, captures Codex rollouts (`codex_on_disk`, `codex_pending`, `codex_skipped_subagents`, `codex_oversize`, `codex_ingested`, `codex_deferred`). |
+
+---
+
+## The shared server: `longhand shared-mcp`
+
+A second, deliberately small MCP server over the same SQLite archive — **four read-only keyword tools, no Chroma, no embedding model.** It is the server Codex talks to (`codex mcp add longhand -- longhand shared-mcp`), and, registered in Claude Code as `longhand-shared`, the way Claude searches Codex history by phrase. Setup on the **[Codex](Codex)** page.
+
+| Tool | Purpose |
+|------|---------|
+| `list_sessions` | Recent sessions from both clients, newest first. `source: "codex"` or `"claude"` narrows to one client; `project` matches a substring of the project path; `limit`/`offset` paginate (max 50). |
+| `search` | Find a **literal phrase** (up to 200 characters) in stored text — keyword matching, not semantic. Pass `session_id` to narrow; a broad query on a large archive can hit the server's instruction budget. |
+| `get_session_timeline` | Consecutive events of one session; `offset`/`limit` paginate. |
+| `get_event_text` | An exact 8,000-character slice of one event's text (`offset` pages through longer records), or its stored raw JSON with `raw: true`. |
+
+What it does *not* do: `recall`, semantic search, file replay, episodes. Those stay on the 13-tool server above, which sees Codex sessions once `longhand codex-sync --semantic` has indexed them.
 
 ---
 

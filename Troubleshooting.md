@@ -70,6 +70,22 @@ As of v0.6.0, `recall_project_status` also surfaces a `stale: true` flag with a 
 
 ---
 
+## Codex
+
+### `recall` can't see a Codex session
+Codex sessions are captured exact-record-only (ingestion stage `archived`): verbatim and keyword-searchable, but not embedded. Run `longhand codex-sync --semantic` to index them — `analyze --all` will not help, because it never embeds events. Until then, the shared server's keyword `search` finds them by phrase. `doctor`'s "Codex sessions archived" row says the same.
+
+### `doctor` says Codex rollouts are "new or changed since capture"
+Run `longhand codex-sync`. `reconcile --fix` (and therefore the scheduled reconciler) captures them too; the row just means a thread has grown since the last capture.
+
+### A Codex thread is missing entirely
+Check `longhand codex-sync --dry-run`. `subagent: true` marks a thread Codex spawned for itself (its approval reviewer, for example) — skipped by default, `--include-subagents` captures it. `within_size_limit: false` means the rollout is over `--max-file-kb`; raise the bound and re-run.
+
+### `doctor`'s "Transcript format" row names `event_msg/<kind>` or `response_item/<kind>`
+Codex added a record kind Longhand has not dispositioned yet. The records are preserved as `unknown` events with their raw JSON intact — nothing is lost. Please report the kind on the issue tracker so it can be dispositioned in the next release.
+
+---
+
 ## Still stuck
 
 Open an issue at [github.com/Wynelson94/longhand/issues](https://github.com/Wynelson94/longhand/issues) with the output of `longhand doctor` and whatever command you ran. Include your OS, Python version, and Claude Code version.

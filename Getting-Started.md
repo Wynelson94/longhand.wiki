@@ -120,5 +120,6 @@ If `doctor` looks clean but something still isn't working, see the **[Troublesho
 ## Next steps
 
 - **[MCP Tools Reference](MCP-Tools-Reference)** — learn what Claude can call
-- **[CLI Reference](CLI-Reference)** — browse the 21 commands
+- **[CLI Reference](CLI-Reference)** — browse the 29 commands
+- **[Codex](Codex)** — using Codex too? Capture its threads into the same archive and search both from either client
 - **[Configuration](Configuration)** — tune hook behavior and relevance thresholds

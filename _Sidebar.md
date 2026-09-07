@@ -1,6 +1,7 @@
 ### Start here
 - [Home](Home)
 - [Getting Started](Getting-Started)
+- [Codex](Codex)
 
 ### Reference
 - [CLI Reference](CLI-Reference)

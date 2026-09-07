@@ -1,6 +1,6 @@
 # CLI Reference
 
-Longhand's commands, each with a one-line purpose. *Current as of v0.13.0* — run `longhand --help` for the always-true list.
+Longhand's commands, each with a one-line purpose. *Current as of v1.1.0* — run `longhand --help` for the always-true list.
 
 <!-- TODO: flesh out each command with full flag reference and example output -->
 
@@ -22,10 +22,13 @@ Verify installation. Checks database, hooks, MCP registration, index health. Fir
 Discover and parse Claude Code JSONL files into SQLite + ChromaDB. Incremental by default.
 
 ### `longhand reconcile [--fix]`
-Reconcile on-disk transcripts against the `sessions` table. Prints a bucket summary (fully indexed, partially indexed, null-project, oversize-skipped, missing). With `--fix`, re-ingests what's missing using current project-inference logic — useful any time you suspect a hook failure left gaps (the `doctor` freshness and hook-error rows will tell you). Idempotent; safe to run any time.
+Reconcile on-disk transcripts against the `sessions` table. Prints a bucket summary (fully indexed, partially indexed, null-project, oversize-skipped, missing) and, when a Codex home exists, the Codex rollouts on disk (captured and current, new or changed, subagent threads skipped, over the size bound). With `--fix`, re-ingests what's missing using current project-inference logic and captures new or changed Codex rollouts — useful any time you suspect a hook failure left gaps (the `doctor` freshness and hook-error rows will tell you). Idempotent; safe to run any time.
+
+### `longhand codex-sync [--semantic] [--watch] [--dry-run] [--include-subagents]`
+Capture Codex Desktop / CLI threads (the rollouts under `~/.codex/sessions`) into the same archive. Exact records only by default — no vector model loaded; `--semantic` runs the full pipeline so `recall` and semantic `search` see the sessions. Bounds per run: `--limit 50`, `--max-file-kb 16384`, `--max-events 20000` (larger rollouts are `deferred`, never partially imported). `--dry-run` lists rollouts, sizes, and which are subagent threads without opening the archive; `--watch` polls every `--interval` seconds (60); `--codex-home` and `--data-dir` override the defaults. `reconcile --fix` runs this capture too. See **[Codex](Codex)**.
 
 ### `longhand analyze [--all]`
-Re-run extractors and analysis on existing sessions. Use `--all` after upgrading to re-process historical data with new logic.
+Re-run extractors and analysis on existing sessions. Use `--all` after upgrading to re-process historical data with new logic. It rebuilds outcomes, episodes, and project attribution but never embeds events — for archived Codex sessions use `codex-sync --semantic` instead.
 
 <!-- TODO -->
 
@@ -105,6 +108,9 @@ Wire the UserPromptSubmit auto-injection hook.
 
 ### `longhand mcp install | uninstall`
 Register Longhand's MCP server with Claude Code / Claude Desktop.
+
+### `longhand shared-mcp`
+Run the shared-archive MCP server (stdio): four read-only keyword tools over the SQLite archive both Claude and Codex write, with no vector model loaded. Register it as `longhand-shared` in Claude Code (`claude mcp add --scope user longhand-shared -- longhand shared-mcp`) and as `longhand` in Codex. See **[Codex](Codex)** and **[MCP Tools Reference → The shared server](MCP-Tools-Reference#the-shared-server-longhand-shared-mcp)**.
 
 ### `longhand config`
 View and tune hook behavior — relevance threshold, injection size, etc. See **[Configuration](Configuration)**.

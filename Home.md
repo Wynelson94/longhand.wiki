@@ -19,8 +19,9 @@ Your past sessions are already on disk, written by Claude Code itself, in JSONL 
 ## Start here
 
 - **[Getting Started](Getting-Started)** — install, setup, first recall in under 5 minutes
-- **[MCP Tools Reference](MCP-Tools-Reference)** — the 17 tools Claude agents can call, with a decision tree and [token budget](MCP-Tools-Reference#token-budget)
-- **[CLI Reference](CLI-Reference)** — the 21 commands you can run from the terminal
+- **[Codex](Codex)** — one archive for Claude Code *and* Codex: capture Codex threads, search both from either client (1.1.0+)
+- **[MCP Tools Reference](MCP-Tools-Reference)** — the 13 tools Claude agents can call, with a decision tree and [token budget](MCP-Tools-Reference#token-budget), plus the four-tool shared server
+- **[CLI Reference](CLI-Reference)** — the 29 commands you can run from the terminal
 
 ## Going deeper
 
@@ -64,6 +65,8 @@ Idempotent. Prints a summary of drift (how many sessions were un-ingested, how m
 
 **Coming from 0.5.8 or earlier?** Chain the upgrades — `longhand reconcile --fix && longhand analyze --all`. The first replays attribution; the second rebuilds episodes and embeddings with current extractors.
 
+**Use Codex too?** After upgrading to 1.1.0, `longhand codex-sync` captures every Codex thread on the machine once; from then on `reconcile --fix` keeps them current. See **[Codex](Codex)**.
+
 ---
 
 ## Token cost
@@ -76,6 +79,6 @@ The most common question: *does Longhand consume a lot of tokens when Claude use
 
 ## Current status
 
-v0.13.0 — stable, daily-driver tested, security-audited (zero critical findings), on PyPI, available as a Claude Code plugin. Validated against 339 real Claude Code sessions across 35 inferred projects. 524 unit tests passing.
+v1.1.0 — stable, daily-driver tested, security-audited (zero critical findings), on PyPI, available as a Claude Code plugin, and captures Codex Desktop / CLI threads into the same archive. Validated against 433 real Claude Code sessions across 37 inferred projects (measured 2026-08-12). 580 unit tests passing.
 
 Main repo: [github.com/Wynelson94/longhand](https://github.com/Wynelson94/longhand)
