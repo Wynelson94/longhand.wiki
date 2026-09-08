@@ -79,6 +79,6 @@ The most common question: *does Longhand consume a lot of tokens when Claude use
 
 ## Current status
 
-v1.1.0 — stable, daily-driver tested, security-audited (zero critical findings), on PyPI, available as a Claude Code plugin, and captures Codex Desktop / CLI threads into the same archive. Validated against 433 real Claude Code sessions across 37 inferred projects (measured 2026-08-12). 580 unit tests passing.
+v1.2.0 — stable, daily-driver tested, security-audited (zero critical findings), on PyPI, available as a Claude Code plugin, and captures Codex Desktop / CLI threads into the same archive, indexing each one on its own once it goes quiet. Validated against 433 real Claude Code sessions across 37 inferred projects (measured 2026-08-12). 588 unit tests passing.
 
 Main repo: [github.com/Wynelson94/longhand](https://github.com/Wynelson94/longhand)

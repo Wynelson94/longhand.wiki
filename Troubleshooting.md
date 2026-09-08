@@ -73,7 +73,7 @@ As of v0.6.0, `recall_project_status` also surfaces a `stale: true` flag with a 
 ## Codex
 
 ### `recall` can't see a Codex session
-Codex sessions are captured exact-record-only (ingestion stage `archived`): verbatim and keyword-searchable, but not embedded. Run `longhand codex-sync --semantic` to index them — `analyze --all` will not help, because it never embeds events. Until then, the shared server's keyword `search` finds them by phrase. `doctor`'s "Codex sessions archived" row says the same.
+Codex threads are captured exact-record-only while they are being written (ingestion stage `archived`): verbatim and keyword-searchable, not yet embedded. Since 1.2.0 a thread is finalized — embedded, with episodes and project inference — on its own 30 minutes after its rollout stops changing, by `codex-sync` or `reconcile --fix`; `longhand codex-sync --semantic` does it immediately, and `analyze --all` never will, because it never embeds events. `doctor`'s "Codex finalizer" row is green while archived threads are still being written and yellow when one has been quiet past the bound with nothing finalizing it. One more thing to know: the semantic server keeps the index it opened with, so a Claude Code session that was already running when a thread was finalized will not see it until Claude Code restarts. The shared server's keyword `search` reads SQLite and always does.
 
 ### `doctor` says Codex rollouts are "new or changed since capture"
 Run `longhand codex-sync`. `reconcile --fix` (and therefore the scheduled reconciler) captures them too; the row just means a thread has grown since the last capture.

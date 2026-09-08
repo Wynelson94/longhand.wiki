@@ -4,7 +4,7 @@ Longhand exposes **13 active tools** to Claude agents via the MCP protocol (plus
 
 If you're writing prompts or building agents that talk to Longhand, the decision tree below is the most important section. Wrong tool choice is the biggest source of wasted tokens in recall flows.
 
-*Current as of v1.1.0.* Using Codex too? The four-tool **[shared server](#the-shared-server-longhand-shared-mcp)** is documented below.
+*Current as of v1.2.0.* Using Codex too? The four-tool **[shared server](#the-shared-server-longhand-shared-mcp)** is documented below.
 
 ---
 
@@ -64,7 +64,7 @@ Start here when deciding which tool to call:
 **Use `recall_project_status`** with the project name. Returns recent commits, unresolved issues, last session outcome, and conversation context in one call. Git-aware when git data exists, degrades gracefully without it.
 
 ### 7. "What did I do in Codex?"
-Codex sessions live in the same archive with `codex:`-prefixed ids. This server lists and pages them (`list_sessions`, `get_session_timeline`) and `find_commits` sees commits made from Codex — but `recall` and semantic `search` only see a Codex session after `longhand codex-sync --semantic` has indexed it. For keyword questions, use the **[shared server](#the-shared-server-longhand-shared-mcp)**'s `search`; otherwise tell the user to run the semantic sync.
+Codex sessions live in the same archive with `codex:`-prefixed ids. This server lists and pages them (`list_sessions`, `get_session_timeline`) and `find_commits` sees commits made from Codex — but `recall` and semantic `search` only see a Codex session once it has been finalized — automatically, 30 minutes after the thread goes quiet (1.2.0), or immediately with `longhand codex-sync --semantic` — and only if this server started after that (it keeps the index it opened with). For anything active or recent, use the **[shared server](#the-shared-server-longhand-shared-mcp)**'s `search`.
 
 ---
 
@@ -116,7 +116,7 @@ Grouped by use case.
 
 | Tool | Purpose |
 |------|---------|
-| `search` | Semantic search across all events, with filters (`session_id`, `event_type`, `tool_name`, `file_path_contains`, `project_id`/`project_name`). Pass **`context_events`** with a `session_id` to get each match wrapped in N surrounding events — the windowed-reading mode. Queries that name a project auto-scope to it (the payload says so via `auto_scoped_to`). |
+| `search` | Semantic search across all events, with filters (`session_id`, `event_type`, `tool_name`, `file_path_contains`, `project_id`/`project_name`). Pass **`context_events`** with a `session_id` to get each match wrapped in N surrounding events — the windowed-reading mode. Queries that name a project auto-scope to it (the payload says so via `auto_scoped_to`) even when `session_id` is set — pass `project_id` explicitly when you mean one session. |
 
 ### Session navigation
 
@@ -150,7 +150,7 @@ Grouped by use case.
 |------|---------|
 | `list_plans` | Every Write/Edit to `~/.claude/plans/*.md` across your history, newest first — pair with `replay_file` to reconstruct an earlier version of a plan. |
 | `get_stats` | Storage footprint, session/event/project/episode counts, vector index size. Health check. |
-| `reconcile` | Re-ingest on-disk transcripts missing from the index (self-heal after a staleness banner). Dry run by default since 1.0 — **pass `fix: true`** to apply. With a Codex home present it also reports and, with `fix`, captures Codex rollouts (`codex_on_disk`, `codex_pending`, `codex_skipped_subagents`, `codex_oversize`, `codex_ingested`, `codex_deferred`). |
+| `reconcile` | Re-ingest on-disk transcripts missing from the index (self-heal after a staleness banner). Dry run by default since 1.0 — **pass `fix: true`** to apply. With a Codex home present it also reports and, with `fix`, captures Codex rollouts and finalizes the quiet ones (`codex_on_disk`, `codex_pending`, `codex_skipped_subagents`, `codex_oversize`, `codex_ingested`, `codex_deferred`, and since 1.2.0 `codex_unfinalized`, `codex_settling`, `codex_finalized`). |
 
 ---
 
@@ -165,7 +165,7 @@ A second, deliberately small MCP server over the same SQLite archive — **four 
 | `get_session_timeline` | Consecutive events of one session; `offset`/`limit` paginate. |
 | `get_event_text` | An exact 8,000-character slice of one event's text (`offset` pages through longer records), or its stored raw JSON with `raw: true`. |
 
-What it does *not* do: `recall`, semantic search, file replay, episodes. Those stay on the 13-tool server above, which sees Codex sessions once `longhand codex-sync --semantic` has indexed them.
+What it does *not* do: `recall`, semantic search, file replay, episodes. Those stay on the 13-tool server above, which sees a Codex session once it has been finalized — on its own 30 minutes after the thread goes quiet (1.2.0), or immediately with `longhand codex-sync --semantic`.
 
 ---
 
