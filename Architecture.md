@@ -1,70 +1,140 @@
 # Architecture
 
-How Longhand turns a directory of JSONL files into sub-second semantic recall over your entire Claude Code history.
-
-<!-- TODO: full architectural writeup with diagrams -->
+*Current as of v1.2.3.* How Longhand turns a directory of JSONL files into sub-second semantic recall over your entire Claude Code (and Codex) history.
 
 ## The pipeline
 
 ```
-JSONL files (~/.claude/projects/)
+JSONL files (~/.claude/projects/, ~/.codex/sessions + archived_sessions)
     ↓
-Parser (longhand/parser.py)
+Parser (longhand/parser.py) + Codex adapter (longhand/codex.py)
     ↓
-Extractors (errors, file refs, topics, git)
+Storage: events (+ vectors), tool pairs, git operations — SQLite + ChromaDB
     ↓
-Per-session analysis (project inference, episode extraction, segment clustering, outcomes)
+Analysis (project inference, outcome classification, episode/segment extraction + embedding)
     ↓
-Storage (SQLite + ChromaDB)
+Recall layer (time parsing, project matching, episode ranking, narrative)
     ↓
-Recall layer (time parsing, project matching, ranking, narrative)
-    ↓
-CLI + MCP server
+CLI + two MCP servers
 ```
 
-<!-- TODO: explain each stage -->
+Events, their vectors, tool pairs, and git operations are stored **before** analysis runs — analysis is a distinct, re-runnable pass over data that's already durable, not a gate on ingest.
 
-## Core modules
+---
 
-### Parser
-<!-- TODO: JSONL → Event, zero-loss, deterministic -->
+## How data gets in
 
-### Extractors
-<!-- TODO: per-event rules-based extraction; no LLM -->
+- **SessionEnd hook** → hidden `ingest-session`. Reads bounded stdin JSON (≤256KB) and runs a full ingest plus analysis for the session that just closed. Hook mode always exits 0 — failures are logged to `logs/hook-errors-YYYY-MM-DD.log`, never raised to Claude Code — and it defers cleanly if another ingest already holds the lock.
+- **Stop hook** → hidden `ingest-live`, fired once per assistant turn. Reads new complete lines from the transcript's last known offset and writes events, tool pairs, and the session row — no embeddings, no analysis. This is what makes an *in-progress* session queryable, but `recall`/semantic `search` don't see it until SessionEnd runs the full pipeline.
+- **UserPromptSubmit hook** → `__prompt-hook-run` → the hidden `context` command → the recall pipeline → `additionalContext`. Gated by `hook.min_relevance` and capped by `hook.max_inject_chars` (see **[Configuration](Configuration)**); the injected text includes the age-gap "Note: …" when that applies (see Recall pipeline, below).
+- **Manual commands:** `longhand ingest` (skips already-indexed files by size unless `--force`) and `longhand setup` (always re-ingests everything).
+- **Reconciler:** `longhand reconcile [--fix]` sorts on-disk transcripts into missing, null-project, partially-indexed (stage `pending` — a crash mid-pipeline), and oversize buckets, and handles the Codex side too. The macOS-only launchd job `com.longhand.reconcile` (`longhand schedule install-reconciler`) runs `reconcile --fix` every 30 minutes and bakes the resolved `LONGHAND_DATA_DIR` into its plist, since launchd doesn't read your shell profile.
+- **Self-heal during recall:** a cheap project-inference pass, plus a detached `python -m longhand ingest` spawned in the background when no project matches at all; a background `backfill-episodes` run when the episode vector collection is empty but SQLite already has episode rows.
+- **Codex capture** runs in two passes via `codex-sync` (see below).
+- **Concurrency:** a PID lockfile (`.ingest.lock`, mode 0600). Hooks try once and defer on contention; CLI writers wait up to 15 seconds. SQLite itself runs in WAL mode with a 30-second busy timeout.
 
-### Analysis
-<!-- TODO: per-session post-processing; runs at ingest, not at query time -->
+### Codex capture, in detail
 
-### Storage
-<!-- TODO: SQLite as source of truth, ChromaDB as search index, three collections -->
+`codex-sync` discovers rollouts under `CODEX_HOME` (default `~/.codex`), scanning both its `sessions` and `archived_sessions` subdirectories, and skips threads Codex spawned for itself (like its approval-reviewer subagent) unless `--include-subagents`.
 
-### Replay
-<!-- TODO: deterministic file state reconstruction via sequential diff application -->
+1. **Pass 1 (always):** every new or changed rollout is captured **exact-record-only** — stage `archived`, no Chroma, no embedding model loaded. Every message, reasoning summary, tool call, and output is stored verbatim and keyword-searchable via the shared server.
+2. **Pass 2, the finalizer:** any rollout quiet for `--finalize-after` seconds (default 1800 = 30 min) gets the full pipeline — embeddings, episodes, project inference — one thread per run, so a 60-second poller stays bounded. `--semantic` runs the full pipeline on everything immediately; `--no-finalize` keeps a run exact-only. `reconcile --fix` runs both passes.
 
-### Recall
-<!-- TODO: query pipeline — time parsing, fuzzy project match, episode ranking, narrative assembly -->
+Running `analyze` on an archived Codex session is actively harmful, not just useless: it stamps that session `analyzed` without ever embedding it, which makes the finalizer skip it from then on ([#97](https://github.com/Wynelson94/longhand/issues/97)). Use `codex-sync --semantic` for Codex threads instead.
 
-### MCP server
-<!-- TODO: protocol implementation, 16 tools, output truncation with pagination hints -->
+---
+
+## Parser and Codex adapter
+
+`longhand/parser.py` enforces hard bounds — 500MB per session file, 50MB per JSONL line — and produces one `Event` per content block, with duplicate IDs disambiguated by a `#n` suffix.
+
+- **Skipped by design** (never stored, not even as unknown): `queue-operation`, `progress`, `last-prompt`, `mode`, `permission-mode`, `attachment`, `ai-title`, `agent-name`, `file-history-delta`.
+- **Preserved as known unknowns** (stored, not surfaced as drift): `summary`, `pr-link`, `worktree-state`, `frame-link`.
+- Error detection and git-operation extraction both work at per-event granularity — the former during parsing itself, the latter as a pass over the parsed event list before analysis runs.
+- The project directory is inferred as the most common working directory across the session's events that resolves to an actual project root, ignoring `$HOME`. Discovery skips anything under a `subagents/` directory and pytest temp-directory leftovers — so a subagent's own transcript file is never discovered as a separate session in its own right.
+
+**Codex mode** switches on when the first `session_meta` record appears in a rollout. Messages, reasoning (when Codex provides a readable summary — encrypted reasoning has none and is skipped), and tool calls/outputs become events. Codex writes every message twice — once as a canonical `response_item`, once as a UI `event_msg` mirror — and the mirrors are skipped, along with three non-content bookkeeping types: `token_usage_record`, `world_state`, and (since 1.2.2) `compacted`. Event IDs are namespaced `codex:<id>`; `cmd:` literals inside `exec` scripts are decoded so shell commands still feed error detection and git extraction.
+
+---
+
+## Storage
+
+Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longhand` — created `mode=0o700` (with a small number of known exceptions, [#99](https://github.com/Wynelson94/longhand/issues/99)).
+
+**SQLite tables:** `sessions`, `events` (including a `raw_json` column — nothing lossy about the verbatim record), `ingestion_log` (`file_size`, `last_offset`, and a `stage` of NULL/`pending`/`events`/`analyzed`/`archived`), `projects`, `session_outcomes`, `episodes` (including `fix_commit_hash`), `tool_pairs`, `git_operations`, `conversation_segments`, `schema_version`, and a `plans_index` view over Write/Edit events touching `~/.claude/plans/*.md`. Migrations run automatically and are numbered (currently 8); a database stamped with a migration this build doesn't know about is refused loudly (`SchemaTooNewError`) rather than opened blind.
+
+**ChromaDB:** 5 collections — `events`, `sessions`, `projects`, `segments`, `episodes` — sharing **one** CPU-only ONNX `all-MiniLM-L6-v2` embedding model (no GPU, not configurable, not reloaded per collection). Documents are truncated to 2,000 characters before embedding; upserts batch 500 at a time.
+
+**Ingest order** (per session): mark the session `pending`, write the session row + events, embed the events, link tool pairs, extract + store git operations, write the `ingestion_log` entry, then run analysis (or stamp the stage `events` and stop there if `--skip-analysis` was passed).
+
+---
+
+## Analysis (rule-based, no model)
+
+`analyze_session` first **deletes** the session's existing episodes and segments (safe to re-run; boundaries can shift when extractors change), then:
+
+1. Infers the project, attaches the session to it, and embeds a project summary.
+2. Classifies the session's outcome (shipped, fixed, stuck, abandoned, or exploratory).
+3. Extracts problem→fix episodes and embeds only the ones with an identified fix (fixless episodes — e.g. a "command not found" that never led to an edit — stay in SQLite for forensic lookup but don't clutter vector search with thin snippets).
+4. Extracts conversation segments (`debugging`, `design`, `planning`, `story`, or `discussion`) and embeds all of them.
+5. Embeds a whole-session summary.
+6. Stamps the ingestion stage `analyzed`.
+
+`longhand analyze --all` re-runs this over already-ingested sessions but **never re-embeds events themselves** — only `ingest --force` does that. With `--all` specifically, it also clears and rebuilds the *episode* vector collection from current SQLite rows, since a boundary-drawing change can otherwise leave stale embeddings under old episode IDs. `longhand reattribute` re-derives just the project-ownership piece, independently, from the events table (so it still works on sessions whose transcript file has rotated off disk).
+
+---
+
+## Recall pipeline
+
+1. Kick off a background episode-vector backfill if the collection is empty but SQLite has rows.
+2. Parse any time phrase in the query, anchored to the local calendar day.
+3. Match candidate projects (by alias, category, meaning, and recency), plus any projects turned up by searching session summaries.
+4. Search episodes by meaning within those filters, relaxing them if nothing comes back — first dropping the project filter, then the fix requirement.
+5. Rank candidates: semantic similarity ×20, +10 per keyword hit, plus confidence, plus up to 0.5 for recency (recency is a tiebreaker, not a driver — an old episode can still outrank a fresh one on the same topic).
+6. Apply a quality gate: vector distance under 1.5, or a combined score of 15+.
+7. Always search conversation segments in parallel; fall back to raw events only if episodes fail the quality gate.
+8. Pick a primary result — episodes first, then segments, then the event fallback — with any leftover segments folded into a footer.
+9. Load reconstructed-file-state artifacts for the top episode.
+10. **Age-gap note (1.2.2):** when the query had no time phrase and the top episode is both ≥30 days old and ≥30 days older than the best dated runner-up, attach a note calling that out — ranking itself is never changed by this, it only adds information.
+11. Build the markdown narrative.
+
+`recall_project_status` and its staleness detection (the `stale`/`stale_reason` fields other tools also surface) are a related but separate code path from the general-query pipeline above.
+
+---
+
+## The two MCP servers
+
+- **Semantic `longhand`** — 13 tools listed, 19 names still answered (6 retired names keep working forever with a `[DEPRECATED]` preamble). One store instance for the whole process lifetime, so the Chroma index loads once. Every tool except `reconcile` carries a read-only annotation; errors come back as a JSON envelope rather than a raw traceback. Started by the hidden `mcp-server` command (via the plugin's `.mcp.json`, or `claude mcp add`), `mcp serve`, or `python -m longhand.mcp_server`.
+- **Shared `longhand-shared`** — a FastMCP server exposing 4 read-only SQL tools over a **read-only** database connection: `list_sessions`, `search` (literal phrase, exact `session_id`), `get_session_timeline`, `get_event_text`. Respects `LONGHAND_DATA_DIR`, runs every query against a fixed per-query work budget, and never touches Chroma or loads a model. Started with `shared-mcp`, for Codex and Claude Code alike.
+
+---
+
+## Doctor rows (in order)
+
+`longhand doctor` (add `--json` for machine-readable output) checks, in this order: the `longhand` CLI is on PATH; version freshness against PyPI (the one check that always goes over the network); the SessionEnd, Stop, and UserPromptSubmit hooks (flagging a stale pre-0.5.2 hook that used the removed `$CLAUDE_TRANSCRIPT_PATH`); the reconciler launchd job (macOS only); Claude Desktop MCP registration; Claude Code MCP registration (checked via `~/.claude.json` directly, so a plugin-provided server can read as "not installed" here even though it works — [#100](https://github.com/Wynelson94/longhand/issues/100)); the resolved data directory and which source won; recent-ingest freshness over the last 7 days (green ≥90%, yellow ≥50%); hook errors over the last 7 days; transcript-format drift over the last 30 days; Codex capture status; count rows (sessions, events, projects, episodes); sessions still needing analysis (excluding archived-but-not-yet-finalized Codex sessions); the Codex finalizer's status; storage size in bytes; and aux/unknown event count.
+
+---
+
+## Replay
+
+`ReplayEngine` reconstructs a file's state from SQLite, not by replaying the JSONL line-by-line. It starts from the last `Write` at or before the target point (a `Write` sets full content authoritatively); if there is none, it starts from the **first `Edit`'s `old_string`** instead — a fragment of the file as Claude Code first touched it, not necessarily the true original — and applies `Edit` (honoring `replace_all`), `Write`, and `MultiEdit` operations forward in order. If the session never edited the file at all, it falls back to the content captured by a `Read` of it (`source: "read_snapshot"`). This same engine backs the CLI's `replay`/`diff`, and the MCP `replay_file` and `find_episodes(episode_id=…)` detail mode.
 
 ---
 
 ## Key invariants
 
-- **Everything is local.** SQLite and ChromaDB live in `~/.longhand/`. No network calls during recall.
-- **No summarization.** Events are stored verbatim. The AI is never the gatekeeper of its own memory.
-- **Deterministic analysis.** Rules-based, reproducible, same input → same output.
-- **Fail-open hooks.** Claude Code proceeds even if Longhand crashes. Memory layer failure never blocks work.
-- **Parameterized SQL everywhere.** No string concatenation, no command injection surface.
-
-<!-- TODO: expand each invariant with the code that enforces it -->
-
----
+- **Everything is local.** SQLite and ChromaDB live in the resolved data directory (`~/.longhand/` by default — relocatable since v0.13.0). No network calls happen during recall.
+- **No summarization.** Events are stored verbatim; the harness-bookkeeping entry types skipped by the parser are noise, not conversation content. The AI is never the gatekeeper of its own memory.
+- **Deterministic analysis.** Rules-based, reproducible, same input → same output. No model in the ingest or analysis path.
+- **Fail-open hooks.** Claude Code proceeds even if Longhand crashes inside a hook — enforced by `tests/test_hook_guarantees.py` (never raise, never touch the network, never block the prompt).
+- **Parameterized SQL everywhere.** No string concatenation of user input into a query, no command-injection surface.
 
 ## Where it lives on disk
 
-<!-- TODO: directory layout of ~/.longhand/ -->
+See **[Configuration → Storage paths](Configuration#storage-paths)** for the full data-directory layout (SQLite files, `chroma/`, `config.json`, caches, logs, and their permissions).
 
 ## Extending Longhand
 
-<!-- TODO: adding a new extractor, a new analysis pass, a new MCP tool -->
+- **A new extractor:** add it under `longhand/extractors/`, call it from wherever `_extract_git_operations`/error-detection are invoked in the ingest path, and add fixtures under `tests/fixtures/transcript_shapes/` (Claude Code) or `tests/fixtures/codex_shapes/` (Codex) — `scripts/harvest_entry_shapes.py` helps build those from real transcripts.
+- **A new analysis pass:** add a module under `longhand/analysis/`, wire it into `LonghandStore.analyze_session`, and remember it needs to be idempotent — `analyze_session` deletes and rebuilds a session's derived data on every call.
+- **A new MCP tool:** define its `Tool()` schema in `list_tools()` and its handler in `mcp_server.py`, decide whether it needs a `max_chars` cap (most read-heavy tools should), and add it to `CLAUDE.md`'s decision tree if it changes which tool an agent should reach for first.

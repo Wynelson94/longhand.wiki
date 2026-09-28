@@ -1,46 +1,44 @@
 # Troubleshooting
 
-First step for any issue: run `longhand doctor`. It reports database, hook, MCP, and index health in one shot.
-
-<!-- TODO: expand each section with root-cause explanation and exact fix -->
+*Current as of v1.2.3.* First step for any issue: run `longhand doctor`. It reports database, hook, MCP, and index health in one shot.
 
 ## Ingest
 
 ### "No sessions found"
-<!-- TODO: check ~/.claude/projects/ exists and contains JSONL files -->
+Confirm `~/.claude/projects/` exists and actually contains `.jsonl` files — Longhand reads that directory by default (pass a path to `longhand ingest <path>` to point elsewhere). Discovery skips anything under a `subagents/` directory and pytest temp-directory leftovers by design, so a directory of only those will also come back empty. If you've genuinely never completed a Claude Code session, there's nothing yet to ingest.
 
 ### Ingest is slow on first run
-<!-- TODO: embedding generation is the bottleneck; one-time cost -->
+Expected. ChromaDB has to generate an embedding for every event on first ingest — that's a one-time CPU cost. `longhand ingest --skip-analysis` (or `setup --skip-analysis`) defers episode/segment extraction to a later `longhand analyze --all`, but events are still embedded either way, so it saves analysis time, not embedding time. Subsequent `longhand ingest` runs are incremental — a file already indexed at its current size is skipped.
 
 ### Ingest crashes midway
-<!-- TODO: resume behavior, how to find the last good session, manual recovery -->
+A crash mid-pipeline leaves that session's `ingestion_log` stage at `pending` rather than `analyzed`. `longhand reconcile` reports it under "partially indexed (ingest crashed mid-pipeline)"; `longhand reconcile --fix` re-ingests it from scratch using current logic. No manual file surgery needed — the source JSONL is untouched (Longhand never writes back to `~/.claude/projects/`), so re-ingesting is always safe to retry.
 
 ---
 
 ## Hooks
 
 ### SessionEnd hook didn't fire
-<!-- TODO: verify entry in ~/.claude/settings.json, check Claude Code version compatibility -->
+Run `longhand doctor` — it has separate rows for the SessionEnd and Stop hooks, and flags a **stale pre-0.5.2 hook** that still references the removed `$CLAUDE_TRANSCRIPT_PATH` environment variable (silently failing on every session end); `longhand hook install` auto-upgrades it. Even when SessionEnd genuinely doesn't fire, two backstops exist: the **Stop hook** already tailed the session live (so it's not fully invisible, just not analyzed), and the **reconciler** (`longhand schedule install-reconciler`, macOS launchd, every 30 minutes) or a manual `longhand reconcile --fix` will catch it up. Doctor's "Hook errors (7d)" row reads `logs/hook-errors-*.log` in the data directory and gives class-aware advice — but only the `ingest-failed` class of error is something `reconcile` can heal; other classes need the underlying cause fixed first.
 
 ### UserPromptSubmit hook injecting too much / too little
-<!-- TODO: tune hook.min_relevance and hook.max_inject_chars — see Configuration -->
+Tune `hook.min_relevance` (default 2.5 — raise it to inject less often) and `hook.max_inject_chars` (default 2000 — lower it to inject less per prompt) via `longhand config --set`. See **[Configuration](Configuration)** for exactly how the relevance score is computed and where the defaults live.
 
 ---
 
 ## MCP
 
 ### Claude doesn't see Longhand's tools
-<!-- TODO: restart Claude after `longhand mcp install`; verify MCP config entry -->
+First figure out which Claude you mean — Longhand's `mcp install`/`setup` only write **Claude Desktop's** config. For **Claude Code**, install the Longhand plugin (which bundles its own `.mcp.json`) or run `claude mcp add longhand -s user -- longhand mcp-server` — restarting Claude Desktop, or reloading Claude Code's MCP servers, picks up either change. `longhand doctor` has separate "Claude Desktop MCP" and "Claude Code MCP" rows; the Claude Code row checks `~/.claude.json` directly and can miss a server that came from a plugin instead ([#100](https://github.com/Wynelson94/longhand/issues/100)) — a green plugin install with a "not installed" doctor row for Claude Code is that gap, not a real problem.
 
 ### MCP server crashes on startup
-<!-- TODO: check logs, Python version, missing deps -->
+Confirm `longhand --version` works at all first (a broken install fails the same way regardless of MCP). The `mcp` package ships as a Longhand dependency — `pip install --upgrade longhand` reinstalls it if it's somehow missing. Check the command Claude Desktop's `claude_desktop_config.json` (or Claude Code's `.mcp.json`/`claude mcp list`) is actually invoking; `which longhand` should match it.
 
 ---
 
 ## Recall
 
 ### `recall` returns nothing
-<!-- TODO: try broader query; confirm sessions were actually ingested via `longhand sessions` -->
+Confirm the sessions you expect are actually ingested — `longhand sessions` (or `longhand stats`) should show a nonzero count. If they're there but `recall` still comes up empty, try a broader query or drop any time phrase (only the fixed set on the [Getting Started](Getting-Started) page is recognized — "in March" and similar calendar-date phrases are not, so they're treated as plain query text and can over-narrow the match). `longhand doctor`'s "Sessions needing analysis" row catches sessions that were ingested but never analyzed (no episodes/segments yet) — run `longhand analyze --all` to fix that.
 
 ### `recall_project_status` says "No session history" but you remember working on the project
 Run `longhand reconcile` to check for drift between `~/.claude/projects/` and the `sessions` table. Two common causes:
@@ -48,25 +46,25 @@ Run `longhand reconcile` to check for drift between `~/.claude/projects/` and th
 - **SessionEnd hook didn't fire** — the transcript is on disk but was never ingested (hook failure, Claude Code exit path that skipped hooks, transcript predates `longhand hook install`).
 - **Project inference attributed to `$HOME`** — sessions launched from your home directory with `$HOME` as the first-event cwd got `project_id = NULL` on pre-0.6.0 ingest. Fixed at ingest time in v0.6.0 for new sessions.
 
-Both are resolved by `longhand reconcile --fix`. The reconciler is idempotent — the `already_ingested` check plus `upsert_session` mean you can re-run safely.
+Both are resolved by `longhand reconcile --fix`. The reconciler is idempotent — it checks the `sessions` table and each session's analysis stage before deciding what needs re-ingesting, so re-running it against unchanged on-disk state is always a safe no-op.
 
-As of v0.6.0, `recall_project_status` also surfaces a `stale: true` flag with a `stale_reason` string whenever it detects on-disk transcripts not ingested for the queried project. If an agent sees that flag and silently falls back to reading raw JSONLs, the recall skill is out of date — refresh `~/.claude/skills/recall/SKILL.md` from the repo.
+As of v0.6.0, `recall_project_status` also surfaces a `stale: true` flag with a `stale_reason` string whenever it detects on-disk transcripts not ingested for the queried project. If an agent sees that flag, the correct move is to call the MCP `reconcile` tool with `fix: true` (that's what the staleness message itself now says) — not to fall back to reading raw JSONLs.
 
 ### First `recall` is slow, subsequent are fast
-<!-- TODO: ChromaDB lazy-loads embedding model; expected behavior -->
+Expected. ChromaDB lazy-loads its ONNX embedding model on the first query in a process; that one call pays the load cost (well under a second in practice), and every call after it in the same process is fast. A CLI invocation is a fresh process every time, so this "first slow, rest fast" pattern resets each time you run `longhand recall` from the shell — it's a bigger win for the long-lived MCP server process, which loads the model once and reuses it for every tool call in the session.
 
 ### Project matching returns the wrong project
-<!-- TODO: use `match_project` directly, tune aliases in the project record -->
+From the MCP side, call `list_projects(match="<name>")` (the old `match_project`) to see the scored candidates and why each one matched; from the CLI, `longhand projects` lists everything inferred. There's no command for hand-editing a project's aliases — if a session is filed under the *wrong* project outright (not just an ambiguous fuzzy match), fix the underlying attribution with `longhand reattribute` (dry run by default; `--fix` to apply), which re-derives project ownership from each session's actual events.
 
 ---
 
 ## Storage
 
 ### Database file is huge
-<!-- TODO: how to prune, how to vacuum, what drives size -->
+The corpus grows forever by design — that's the point of a forensic archive — so this is expected, not a bug. `longhand doctor`'s "Storage" row shows the current SQLite + Chroma byte sizes, and "Aux/unknown events" shows how much of it is harness bookkeeping noise (mode changes, attachments, UI titles) rather than real conversation. `longhand db vacuum` reclaims disk SQLite is holding onto after deletes (needs free disk at least the size of the current DB file); `longhand db vacuum --prune-aux` deletes the aux/unknown rows first, then vacuums — the source JSONLs remain the recovery path if you ever want that data back.
 
 ### Embedding index seems stale
-<!-- TODO: `longhand analyze --all` to rebuild -->
+**`longhand analyze --all` will not rebuild event embeddings** — it never re-embeds events at all; it only rebuilds outcomes, episodes, and project attribution (and, with `--all`, the *episode* vector collection specifically). If events themselves need re-embedding, `longhand ingest --force` re-processes and re-embeds them. For Codex threads that seem stuck without semantic recall, the fix is the finalizer (automatic 30 minutes after a rollout goes quiet) or `longhand codex-sync --semantic` to force it immediately — see **[Codex](Codex)**.
 
 ---
 
@@ -82,7 +80,7 @@ Run `longhand codex-sync`. `reconcile --fix` (and therefore the scheduled reconc
 Check `longhand codex-sync --dry-run`. `subagent: true` marks a thread Codex spawned for itself (its approval reviewer, for example) — skipped by default, `--include-subagents` captures it. `within_size_limit: false` means the rollout is over `--max-file-kb`; raise the bound and re-run.
 
 ### `doctor`'s "Transcript format" row names `event_msg/<kind>` or `response_item/<kind>`
-Codex added a record kind Longhand has not dispositioned yet. The records are preserved as `unknown` events with their raw JSON intact — nothing is lost. Please report the kind on the issue tracker so it can be dispositioned in the next release.
+Codex added a record kind Longhand has not dispositioned yet. The records are preserved as `unknown` events with their raw JSON intact — nothing is lost. `pip install -U longhand` is doctor's own suggestion only when a newer release is already cached; otherwise it asks you to report the kind on the issue tracker so it can be dispositioned in a future release. (This is exactly what happened with the `compacted` record type: older stored copies briefly counted as drift, and upgrading to 1.2.2 or later clears that warning retroactively — no re-ingest needed.)
 
 ---
 

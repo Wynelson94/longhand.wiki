@@ -1,118 +1,128 @@
 # CLI Reference
 
-Longhand's commands, each with a one-line purpose. *Current as of v1.2.0* — run `longhand --help` for the always-true list.
+*Current as of v1.2.3.* Longhand exposes **23 commands plus 6 subcommand groups** — run `longhand --help` for the always-true list, or `longhand <command> --help` for a command's full flags. Every command takes `--data-dir` to point at a non-default store (or set `LONGHAND_DATA_DIR`).
 
-<!-- TODO: flesh out each command with full flag reference and example output -->
-
-## Setup & diagnostics
+## Setup & health
 
 ### `longhand setup`
-One-shot orchestrator: ingest + analyze + install hooks + register MCP + doctor. Run once after install.
+One-shot orchestrator: ingest + install hooks + register MCP + doctor. Five steps (printed `1/5`–`5/5`): ingest (analysis runs inline unless `--skip-analysis`), install the SessionEnd + Stop hooks, install the UserPromptSubmit hook, install the MCP server into **Claude Desktop** (and print the `claude mcp add` command for Claude Code), then doctor. Flags: `--skip-ingest`, `--skip-prompt-hook`, `--skip-mcp`, `--skip-analysis` (store and embed events, defer episode/segment extraction to a later `analyze --all`), `--data-dir`. Safe to re-run — but re-running **re-ingests every session**, it does not skip what's already indexed.
 
-### `longhand doctor`
-Verify installation. Checks database, hooks, MCP registration, index health. First thing to run when something isn't working.
+### `longhand demo [--keep]`
+Try Longhand on a fake 3-session corpus (a Stripe webhook bug, an auth migration, a downstream 401 fix) without touching your real history. Seeds a sandboxed store under `/tmp/longhand-demo-<timestamp>/`, runs `recall` and `recall_project_status` against it, then cleans up unless `--keep`.
 
-<!-- TODO -->
+### `longhand config [--show/--edit] [--set KEY=VALUE]`
+View or edit the `hook.*` and `redact.*` keys in `~/.longhand/config.json`. `--set hook.min_relevance=3.0` writes a key; bare `config` prints the current hook config table. **`--set` always writes `~/.longhand/config.json`, ignoring `--data-dir`/`LONGHAND_DATA_DIR`** even though the hooks read the *resolved* data dir's copy — on a relocated store the two can silently diverge ([#96](https://github.com/Wynelson94/longhand/issues/96)). `--edit` is accepted but currently has no effect beyond suppressing `--show`'s table. See **[Configuration](Configuration)**.
+
+### `longhand doctor [--json]`
+Verify installation. See **[Architecture → Doctor rows](Architecture#doctor-rows)** for the full, ordered list of checks (hooks, MCP registration for both Desktop and Code, data directory, ingest freshness, hook errors, transcript-format drift, Codex capture/finalizer, storage size, aux/unknown events). First thing to run when something isn't working.
 
 ---
 
-## Ingest & analyze
+## Data
 
-### `longhand ingest [path]`
-Discover and parse Claude Code JSONL files into SQLite + ChromaDB. Incremental by default.
+### `longhand ingest [path] [--force] [--limit N] [--skip-analysis]`
+Discover and parse Claude Code JSONL files into SQLite + ChromaDB. Defaults to `~/.claude/projects` when `path` is omitted. Incremental by default — a file already indexed at its current size is skipped; `--force` re-ingests it anyway. `--limit N` caps how many session files this run processes. `--skip-analysis` stores and embeds events (so `search`, timelines, and file history all work) but skips episodes/segments/session+project vectors — run `longhand analyze --all` later to fill those in.
 
 ### `longhand reconcile [--fix]`
-Reconcile on-disk transcripts against the `sessions` table. Prints a bucket summary (fully indexed, partially indexed, null-project, oversize-skipped, missing) and, when a Codex home exists, the Codex rollouts on disk (captured and current, new or changed, subagent threads skipped, over the size bound). With `--fix`, re-ingests what's missing using current project-inference logic and captures new or changed Codex rollouts — useful any time you suspect a hook failure left gaps (the `doctor` freshness and hook-error rows will tell you). Idempotent; safe to run any time.
+Reconcile on-disk transcripts against the `sessions` table. Reports four Claude buckets — fully indexed, partially indexed (ingest crashed mid-pipeline, stage `pending`), ingested with `project_id IS NULL`, and missing entirely — plus, when a Codex home exists, Codex rollouts on disk: captured-and-current, new-or-changed, quiet threads awaiting the full pipeline, still-being-written, skipped subagent threads, and over-the-size-bound. With `--fix`, re-ingests the fixable Claude buckets using current project-inference logic and runs both Codex passes (capture + finalize). Idempotent; safe to run any time. See also `reattribute`, which re-derives project ownership for sessions *already* in the database, vs. `reconcile`, which re-ingests transcripts that never made it in.
 
-### `longhand codex-sync [--semantic] [--finalize-after SECONDS] [--no-finalize] [--watch] [--dry-run] [--include-subagents]`
-Capture Codex Desktop / CLI threads (the rollouts under `~/.codex/sessions`) into the same archive, in two passes (1.2.0): exact records for every new or changed rollout — no vector model loaded — then the full pipeline for any rollout quiet for `--finalize-after` seconds (1800) so `recall` and semantic `search` see it; the model loads only when a quiet thread is waiting, one thread per run. `--no-finalize` skips the second pass; `--semantic` runs the full pipeline on everything now. Bounds per run: `--limit 50`, `--max-file-kb 16384`, `--max-events 20000` (larger rollouts are `deferred`, never partially imported). `--dry-run` lists rollouts, sizes, and which are subagent threads without opening the archive; `--watch` polls every `--interval` seconds (60); `--codex-home` and `--data-dir` override the defaults. `reconcile --fix` runs both passes too. See **[Codex](Codex)**.
+### `longhand codex-sync [--semantic] [--finalize-after SECONDS] [--no-finalize] [--watch] [--interval N] [--dry-run] [--include-subagents] [--limit N] [--max-file-kb N] [--max-events N] [--codex-home PATH]`
+Capture Codex Desktop / CLI threads (the rollouts under `~/.codex/sessions` and `~/.codex/archived_sessions`, or `$CODEX_HOME`) into the same archive, in two passes: exact records for every new or changed rollout — no vector model loaded — then the full pipeline for any rollout quiet for `--finalize-after` seconds (default 1800 = 30 min) so `recall` and semantic `search` see it; the model loads only when a quiet thread is waiting. `--no-finalize` skips the second pass; `--semantic` runs the full pipeline on everything now. Bounds per run: `--limit` (default 50), `--max-file-kb` (default 16384), `--max-events` (default 20000) — larger rollouts are `deferred`, never partially imported. `--dry-run` lists rollouts, sizes, and which are subagent threads without opening the archive; `--watch` polls every `--interval` seconds (default 60). `reconcile --fix` runs both passes too. See **[Codex](Codex)**.
 
-### `longhand analyze [--all]`
-Re-run extractors and analysis on existing sessions. Use `--all` after upgrading to re-process historical data with new logic. It rebuilds outcomes, episodes, and project attribution but never embeds events — archived Codex threads are finalized on their own once quiet (`codex-sync --semantic` does it now).
+### `longhand analyze [--all] [--session PREFIX]`
+Re-run analysis (project inference, outcome classification, episode/segment extraction) on already-ingested sessions. One of `--all` or `--session <prefix>` is required. Holds the ingest lock for the duration — the SessionEnd/Stop hooks defer while it runs and catch up afterward via reconcile. Sessions whose transcript file has rotated off disk are rebuilt from the `events` table instead of being skipped. **Never re-embeds events** — it rebuilds outcomes, episodes, and project attribution, but `--all` additionally clears and rebuilds the *episode* vector collection from current SQLite rows (dropping stale embeddings left by prior episode-boundary changes). Archived Codex threads are finalized on their own once quiet, or immediately with `codex-sync --semantic`; running `analyze` on a Codex session can itself block the finalizer from ever indexing it ([#97](https://github.com/Wynelson94/longhand/issues/97)) — prefer `codex-sync --semantic` for those.
 
-<!-- TODO -->
+### `longhand reattribute [--fix]`
+Repair project misattribution by re-deriving each session's project from its events in the database (not the transcript file, which may have rotated away) — fixes the `$HOME` catch-all, monorepo splits, case-duplicate paths, and junk projects minted from temp dirs. **Dry-run by default** — prints the moves grouped by destination and touches nothing; `--fix` applies them and holds the ingest lock while it does. Idempotent.
+
+### `longhand redact [--apply] [--yes]`
+Scan the local store for secret-shaped strings (AWS/GitHub/Anthropic/OpenAI/Slack/Stripe keys, JWTs, DB URLs with passwords, SSNs, plausible card numbers) across events, episodes, segments, outcomes, and git operations. Covers data ingested **before** `redact.enabled` was turned on. Scan mode (default) reports pattern names and counts only — never matched values. `--apply` masks matches in place (irreversible; prompts for confirmation unless `--yes`) and re-embeds the changed vector documents.
+
+### `longhand db vacuum [--prune-aux]`
+Reclaim disk space by running SQLite `VACUUM` (which needs free disk at least the size of the current DB file, and refuses to run — exit 1 — if there isn't enough, or if another ingest is running). `--prune-aux` first deletes stored `unknown`-type events (harness orchestration noise: mode changes, attachments, UI titles) before vacuuming; the source JSONLs remain the recovery path if you ever need that data back.
 
 ---
 
-## Browse & search
+## Browse & insights
 
-### `longhand sessions`
-List ingested sessions with event and edit counts.
-
-### `longhand projects`
-List inferred projects with categories.
-
-### `longhand search <query>`
-Semantic search across all events. Accepts filters for session, project, tool, file, event_type.
+### `longhand sessions [--project SUBSTR] [--limit N]`
+List ingested sessions with event and edit counts, model, and project path.
 
 ### `longhand stats`
-Storage footprint and indexing stats.
+Print counts (sessions, events, tool calls, thinking blocks, file edits, vectors indexed, projects, episodes with resolved/unresolved/low-confidence breakdown) and the data directory path. **Byte sizes are not here** — `longhand doctor`'s "Storage" row has those.
 
-<!-- TODO -->
+### `longhand projects [--keyword/-k] [--category/-c] [--limit N]`
+List inferred projects with category, session/edit counts, and last-seen date.
 
----
-
-## Session inspection
-
-### `longhand timeline <session-id>`
-Chronological view of a session. Supports `--offset`, `--tail`, pagination.
-
-### `longhand context <session-id>`
-Get surrounding context for a specific event.
-
-### `longhand diff <event-id>`
-Show before/after diff for a single edit event.
-
-<!-- TODO -->
+### `longhand export <target> [--out/-o FILE]`
+Export an episode or session as standalone markdown. `target` is an episode ID (`ep_*`), a session ID (prefix match), or a shortcut: `latest` (most recent episode) or `latest-fix` (most recent *resolved* episode). Prints to stdout, or writes to `--out`/`-o`.
 
 ---
 
-## Recall & narrative
+## Recall
 
-### `longhand recall "<question>"`
-Proactive fuzzy recall. Time parsing + project match + episode search. The command you'll use most.
+### `longhand search <query> [--limit/-n N] [--type TYPE] [--session PREFIX] [--tool NAME] [--file SUBSTR]`
+Semantic search across all events. Filters: `--type` (`user_message`, `assistant_text`, `assistant_thinking`, `tool_call`, `tool_result`), `--session` (prefix match), `--tool` (`Edit`, `Bash`, `Read`, …), `--file` (path substring). **There is no project filter on the CLI command** — that exists only on the MCP `search` tool (`project_id`/`project_name`).
+
+### `longhand recall "<question>" [--max/-n N] [--raw] [--json]`
+Proactive fuzzy recall. Time parsing + project match + episode search — the command you'll use most. `--max/-n` caps episodes considered (default 5). `--raw` also prints raw episode metadata below the narrative. `--json` prints the full result as JSON, the same shape the MCP `recall` tool returns.
 
 ### `longhand status` — the single resume command (git-status shape)
-Three modes, plus `--json` on all of them:
+Three modes, plus `--json` on all of them. A project and `--session` can't be combined (exits 2 if both are passed).
 
-- **bare `status`** — recent-work digest: sessions, outcomes, projects, first asks (`--days N`, `-p <project>`, `--limit N`)
-- **`status <project-name>`** — where did we leave off on X. Git-aware.
-- **`status --session <session-id>`** — the tail of one session so you can pick up where you left off (`--events N`)
+- **bare `status`** — recent-work digest: sessions, outcomes, projects, first asks. Flags: `--days/-d N` (default 7), `--limit/-n N` (default 10), `--project/-p NAME` (filter the digest).
+- **`status <project-name>`** — where did we leave off on X. Git-aware. Flags: `--commits/-c N` (default 10), `--episodes/-e N` (default 5).
+- **`status --session/-s <session-id>`** — the tail of one session so you can pick up where you left off. Flag: `--events N` (default 10).
 
-### Deprecated resume commands (removed at v1.0)
-`longhand recap` → bare `status` · `longhand continue <id>` → `status --session <id>` · `longhand patterns` → `longhand recall "<topic>"`. All three still run through 0.x and print a pointer to their replacement.
+### Removed resume commands (v1.0)
+`longhand recap`, `longhand continue <id>`, and `longhand patterns` were **removed** at v1.0 — they do not run, not even with a pointer message. Use `status`, `status --session <id>`, and `recall "<topic>"` respectively.
 
-### `longhand history <file>`
-Every edit to a file across all sessions, chronologically.
+---
 
-### `longhand replay <session-id> <file>`
-Reconstruct exact file state at a point in a past session.
+## Archaeology
 
-### `longhand git-log [session-id]`
-Extract git operations (commits, pushes, checkouts) from one or all sessions.
+### `longhand timeline <session-id> [--limit/-n N] [--thinking/--no-thinking]`
+Chronological view of a session (prefix match on the ID). `--limit/-n` caps events shown (default 100); `--no-thinking` hides `assistant_thinking` events. **No `--offset` or `--tail`** on the CLI — those pagination options exist only on the MCP `get_session_timeline` tool.
 
-### `longhand export <session-id | latest-fix>`
-Export a session or episode to a standalone markdown file.
+### `longhand replay <session-id> <file> [--at-event ID]`
+Reconstruct the state of a file at a point in a session, with syntax highlighting. Omit `--at-event` for the state at session end. See **[MCP Tools Reference → replay_file](MCP-Tools-Reference)** for exactly how "reconstruct" works and where it's a fragment rather than the true original.
 
-<!-- TODO -->
+### `longhand diff <event-id>`
+Show the before/after content of a single Edit/Write/MultiEdit event.
+
+### `longhand git-log [session-id] [--type/-t TYPE] [--query/-q TEXT] [--limit N]`
+Extract git operations (commits, pushes, checkouts, merges — including ones that failed, which plain `git log` never shows) from one session or across all of them. `--query/-q` searches commit messages; `--type/-t` filters by operation type. Omit both `session-id` and `--query` to see recent operations across all sessions.
+
+### `longhand history <file-path> [--limit N]`
+Every edit to a file across all sessions, chronologically. Tries an exact path match first, then falls back to a substring match across multiple files.
 
 ---
 
 ## Hooks & integrations
 
 ### `longhand hook install | uninstall`
-Wire the SessionEnd auto-ingest hook into `~/.claude/settings.json`.
+Wire the SessionEnd (full ingest on close) + Stop (cheap live-tail every turn) hooks into `~/.claude/settings.json`. `install` also auto-upgrades a stale pre-0.5.2 hook that still references the retired `$CLAUDE_TRANSCRIPT_PATH` environment variable.
 
 ### `longhand prompt-hook install | uninstall`
-Wire the UserPromptSubmit auto-injection hook.
+Wire the UserPromptSubmit auto-injection hook. Tunable via `~/.longhand/config.json` — see **[Configuration](Configuration)**.
 
-### `longhand mcp install | uninstall`
-Register Longhand's MCP server with Claude Code / Claude Desktop.
+### `longhand mcp install | uninstall | serve`
+`install`/`uninstall` register or remove Longhand's MCP server in **Claude Desktop's** config (`~/Library/Application Support/Claude/claude_desktop_config.json` — this path is hardcoded for macOS regardless of the host OS, [#105](https://github.com/Wynelson94/longhand/issues/105)). This does **not** touch Claude Code — Claude Code gets the server from the Longhand plugin's bundled `.mcp.json`, or from `claude mcp add longhand -s user -- longhand mcp-server`. `mcp serve` runs the MCP server itself over stdio (what Claude Desktop's config invokes); the hidden `longhand mcp-server` command is a shorter alias for the same thing.
 
 ### `longhand shared-mcp`
 Run the shared-archive MCP server (stdio): four read-only keyword tools over the SQLite archive both Claude and Codex write, with no vector model loaded. Register it as `longhand-shared` in Claude Code (`claude mcp add --scope user longhand-shared -- longhand shared-mcp`) and as `longhand` in Codex. See **[Codex](Codex)** and **[MCP Tools Reference → The shared server](MCP-Tools-Reference#the-shared-server-longhand-shared-mcp)**.
 
-### `longhand config`
-View and tune hook behavior — relevance threshold, injection size, etc. See **[Configuration](Configuration)**.
+### `longhand plans list [--limit N]`
+Every Write/Edit to `~/.claude/plans/*.md` across all sessions, newest first — pair with `replay` to reconstruct an earlier version of a plan.
 
-<!-- TODO -->
+### `longhand schedule install-reconciler | uninstall-reconciler`
+Install (or remove) a **macOS-only** launchd job, `com.longhand.reconcile`, that runs `longhand reconcile --fix` every 30 minutes — belt-and-suspenders for the case where a Claude Code crash was hard enough that neither the Stop nor SessionEnd hook fired. The plist bakes in the resolved `LONGHAND_DATA_DIR` (launchd doesn't read your shell profile). On Linux, set up the equivalent with cron or a systemd user timer.
+
+### `longhand config`
+View and tune hook behavior — relevance threshold, injection size, redaction. See **[Configuration](Configuration)**.
+
+---
+
+## Internal / hidden commands
+
+Not shown in `--help`, not part of the 23 above, and not meant to be run directly — documented here only so their names aren't a mystery in a settings file or a process list: `context` (the query → hook-injection-text formatter that `__prompt-hook-run` calls; also useful standalone if you want to see exactly what the hook would inject for a given prompt), `ingest-session` / `ingest-live` (what the SessionEnd/Stop hooks actually invoke), `__prompt-hook-run` (the UserPromptSubmit hook's entry point), `mcp-server` (alias for `mcp serve`), and `backfill-episodes` (self-heal path `recall` spawns in the background when the episode vector collection is empty but SQLite has episode rows).
