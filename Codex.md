@@ -46,7 +46,7 @@ Use an absolute path to `longhand` (`which longhand`) when the desktop app's PAT
 |---|---|---|
 | Lists and pages Codex sessions | yes | yes |
 | Keyword search across both clients | no | yes (`search`, literal phrase) |
-| `recall` and semantic search over Codex sessions | 30 min after a thread quiets (1.2.0) | no |
+| `recall` and semantic search over Codex sessions | first `codex-sync`/`reconcile --fix` run after 30 quiet min (1.2.0) | no |
 | Commits made in Codex | yes (`find_commits`) | through `search` |
 | Loads the embedding model | yes | never |
 
@@ -75,7 +75,7 @@ launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.longhand.codex-syn
 
 The job exits between scans, so `state = not running` with `last exit code = 0` is normal. Inspect it with `launchctl print "gui/$(id -u)/com.longhand.codex-sync"` and `tail -n 5 ~/.longhand/logs/codex-sync.log`. launchd does not read your shell profile, so a relocated archive needs `LONGHAND_DATA_DIR` in the plist's `EnvironmentVariables`. To stop capture without deleting any archived history, `launchctl bootout "gui/$(id -u)"` the plist and remove it.
 
-On Linux, run `--watch` in a persistent terminal or schedule `longhand codex-sync` with a systemd timer or cron. On Windows, `--watch` or Task Scheduler.
+On Linux, run `--watch` in a persistent terminal or schedule `longhand codex-sync` with a systemd timer or cron. Windows isn't supported ([#112](https://github.com/Wynelson94/longhand/issues/112)); under WSL2, use `--watch` or cron as on Linux.
 
 ---
 
@@ -94,7 +94,7 @@ This is shared, retrievable history — not a transfer of a model's live context
 
 ## Troubleshooting
 
-- **`recall` can't see a Codex session** — either the thread is still active (it is finalized 30 minutes after it goes quiet; `longhand codex-sync --semantic` indexes it now), or your Claude Code session was already open when it was finalized: the semantic server keeps the index it opened with, so restart Claude Code. The shared server's keyword `search` reads SQLite and finds it either way.
+- **`recall` can't see a Codex session** — either the thread is still active (it is finalized by the first `codex-sync` or `reconcile --fix` run after it has been quiet 30 minutes; `longhand codex-sync --semantic` indexes it now), or your Claude Code session was already open when it was finalized: the semantic server keeps the index it opened with, so restart Claude Code. The shared server's keyword `search` reads SQLite and finds it either way.
 - **`doctor` says rollouts are "new or changed since capture"** — run `longhand codex-sync`; `reconcile --fix` also captures on its schedule.
 - **A Codex thread is missing entirely** — check `longhand codex-sync --dry-run`: `subagent: true` means it is a thread Codex spawned for itself (skipped by default); `within_size_limit: false` means it is over `--max-file-kb`.
 - **`doctor`'s "Transcript format" row names `event_msg/<kind>`** — Codex added a record kind Longhand has not dispositioned yet. It is preserved, not lost; please report the kind on the issue tracker.

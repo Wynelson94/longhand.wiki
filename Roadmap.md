@@ -4,7 +4,7 @@ Where Longhand is headed, what's actively being worked on, and where contributor
 
 ## Current version
 
-**v1.2.3** (2026-09-27) — a docs-accuracy pass turned into six user-facing fixes: the MCP timeline's `tail` now returns the true last N events even past 5,000 events in a session, `setup`'s closing hint points at `status --days 7` instead of the removed `recap`, `setup` and its MCP step are honest about registering Claude **Desktop** and printing the Claude Code command separately, retired-tool hints and recall footers point at `search(session_id=…, query=…, context_events=5)`, the MCP `reconcile` schema's stated default now matches its dry-run behavior, and `--skip-analysis` is documented as skipping analysis only — events are still stored and embedded. Full details in the [CHANGELOG](https://github.com/Wynelson94/longhand/blob/main/CHANGELOG.md). GitHub Releases exist for v1.0.0 through v1.2.2; the CHANGELOG is the canonical record either way.
+**v1.2.3** (2026-09-27) — a docs-accuracy pass turned into six user-facing fixes: the MCP timeline's `tail` now returns the true last N events even past 5,000 events in a session, `setup`'s closing hint points at `status --days 7` instead of the removed `recap`, `setup` and its MCP step are honest about registering Claude **Desktop** and printing the Claude Code command separately, recall's three narrative footers and `get_session_timeline`'s tool description point at `search` with `session_id` and `context_events` instead of the retired `search_in_context`, the MCP `reconcile` schema's stated default now matches its dry-run behavior, and `--skip-analysis` is documented as skipping analysis only — events are still stored and embedded. Full details in the [CHANGELOG](https://github.com/Wynelson94/longhand/blob/main/CHANGELOG.md). GitHub Releases exist for v1.0.0 through v1.2.2; the CHANGELOG is the canonical record either way.
 
 ---
 
@@ -19,7 +19,7 @@ v1.0.0 itself was subtraction plus written promises — see below — but six re
 | 1.2.0 | The Codex finalizer — a quiet archived thread gets embeddings/episodes/project-inference, but only while `codex-sync` or `reconcile --fix` is actually running to do it |
 | 1.2.1 | Three MCP-path fixes: `get_session_timeline`'s `limit`/`offset` (previously ignored), the shared server's timeline ordering (previously interleaved subagent threads), and `search`'s auto-scope vs. explicit `session_id` (previously could intersect to zero hits) |
 | 1.2.2 | The recall age-gap note ([#82](https://github.com/Wynelson94/longhand/issues/82)) — flags when the best match is much older than a newer alternative; Codex `compacted` records stop tripping the format-drift warning |
-| 1.2.3 | The six docs-audit fixes listed above ([#95](https://github.com/Wynelson94/longhand/issues/95)) — the retired-tool `[DEPRECATED]` preambles themselves are unchanged; what moved was `get_session_timeline`'s tool description and recall's narrative/hook-injected footers |
+| 1.2.3 | The six docs-audit fixes listed above ([#95](https://github.com/Wynelson94/longhand/issues/95)) — the retired-tool `[DEPRECATED]` preambles themselves are unchanged; what moved was `get_session_timeline`'s tool description and recall's three narrative footers |
 
 ## v1.0 promises — status
 
@@ -32,7 +32,7 @@ v1.0 was deliberately boring: mostly subtraction, plus written promises about wh
 | Old-schema fixture database that must keep opening; zero self-deprecation warnings | Shipped 1.0.0 |
 | Surface-consistency check (docs can't silently drift from the registered tool/command list) | Shipped 1.0.0 for README + `CLAUDE.md`; extended to runtime hint text in 1.2.3. The wiki and the plugin's own README aren't covered by this check yet ([#107](https://github.com/Wynelson94/longhand/issues/107)) — this audit-and-fix pass was a manual substitute for that gap. |
 | MCP `reconcile` defaults to a dry run (`fix=true` required to apply) | Shipped 1.0.0; the tool's own schema text caught up to match in 1.2.3 |
-| Windows support tier | Decided at 1.0.0: **best-effort**, not a supported tier. A non-blocking `windows-latest × py3.12` CI leg exists, but it currently fails in core tests (12 core-test failures per run since at least v1.2.1 — [#112](https://github.com/Wynelson94/longhand/issues/112)), not just native-dependency edge cases. The workflow's own evidence rule is explicit about this case: "red in core → keep the job, claim nothing" — so Windows is unsupported; use WSL2. A separate, unrelated Windows-only test encoding bug introduced in 1.2.3 is tracked as [#111](https://github.com/Wynelson94/longhand/issues/111). |
+| Windows support tier | **Not supported — use WSL2.** (At 1.0.0 it was declared best-effort, not a supported tier.) A non-blocking `windows-latest × py3.12` CI leg exists, but it currently fails in core tests (12 core-test failures per run since at least v1.2.1 — [#112](https://github.com/Wynelson94/longhand/issues/112)), not just native-dependency edge cases. The workflow's own evidence rule is explicit about this case: "red in core → keep the job, claim nothing" — so Windows is unsupported; use WSL2. A separate, test-only Windows encoding bug introduced in 1.2.3 is fixed on main by [#111](https://github.com/Wynelson94/longhand/pull/111) and ships with the next release. |
 
 ---
 
@@ -61,14 +61,13 @@ Each of these came out of a full accuracy pass against the code (2026-09-27) and
 - [#106](https://github.com/Wynelson94/longhand/issues/106) — the `get_stats` tool description promises a `data_dir` field the response doesn't actually include.
 - [#107](https://github.com/Wynelson94/longhand/issues/107) — the surface-consistency test suite doesn't cover the plugin README or this wiki.
 - [#110](https://github.com/Wynelson94/longhand/issues/110) — at-parse-time redaction misses `git_commit_message`; it isn't in `redaction.py`'s covered field list, so it reaches `git_operations.commit_message` unredacted (the retroactive `longhand redact --apply` scan does cover it).
-- [#111](https://github.com/Wynelson94/longhand/issues/111) — a Windows-only test encoding bug introduced in 1.2.3 (test-only, no runtime impact).
 - [#112](https://github.com/Wynelson94/longhand/issues/112) — the Windows CI leg fails in core tests (12 failures/run since at least v1.2.1), not just native-dependency edge cases; per the workflow's own evidence rule that means "claim nothing" for Windows support.
 
 ## Help wanted
 
 - **Documentation** — this wiki gets a full pass roughly per release; between passes, drift shows up as one of the issues above.
 - **Language-specific error pattern matchers** in `longhand/extractors/errors.py` (per-command suppression context landed in v0.13).
-- **New transcript entry-type shapes** for the drift-canary fixture corpora — `tests/fixtures/transcript_shapes/` (Claude Code) and `tests/fixtures/codex_shapes/` (Codex). `scripts/harvest_entry_shapes.py` scans `~/.claude/projects` and turns an uncovered Claude Code entry type into a new `transcript_shapes/entries.jsonl` fixture in about 5 minutes — it has no Codex support, so new `codex_shapes/entries.jsonl` fixtures are still added by hand (a good first script to extend).
+- **New transcript entry-type shapes** for the drift-canary fixture corpora — `tests/fixtures/transcript_shapes/` (Claude Code) and `tests/fixtures/codex_shapes/` (Codex). `scripts/harvest_entry_shapes.py` scans `~/.claude/projects` and prints sanitized candidate lines for any uncovered Claude Code entry type, for a person to review and append to `transcript_shapes/entries.jsonl` — it has no Codex support, so new `codex_shapes/entries.jsonl` fixtures are still added by hand (a good first script to extend).
 
 ## Explicitly not planned
 

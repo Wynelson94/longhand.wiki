@@ -6,7 +6,7 @@ Five minutes from clone to your first `longhand recall` returning a real answer 
 
 - **Python 3.10 or higher** — check with `python3 --version`
 - **Claude Code** installed and used at least once (Longhand reads from `~/.claude/projects/`)
-- **macOS or Linux — Windows is not supported; use WSL2.** A non-blocking `windows-latest × py3.12` CI leg exists (`continue-on-error`, so it never blocks a merge), but it currently fails in core tests, not just native-dependency edge cases (12 core-test failures per run since at least v1.2.1 — [#112](https://github.com/Wynelson94/longhand/issues/112)). The workflow's own written policy is explicit: "red in core → keep the job, claim nothing" — so this page claims nothing. The launchd background reconciler is macOS-only regardless.
+- **macOS or Linux — Windows is not supported; use WSL2.** A non-blocking `windows-latest × py3.12` CI leg exists (`continue-on-error`, so it never blocks a merge), but it currently fails in core tests, not just native-dependency edge cases (12 core-test failures per run since at least v1.2.1 — [#112](https://github.com/Wynelson94/longhand/issues/112)). The workflow's own written policy is explicit: "red in core → keep the job, claim nothing" — hence no support claim. The launchd background reconciler is macOS-only regardless.
 - **Disk:** typical users need 200–400MB; heavy daily use can reach several GB (the author's own store: 5.9 GB SQLite + 1.6 GB Chroma = ~7.5GB for 792 sessions, roughly 9.5MB per session, measured 2026-09-27 — SQLite + Chroma together). The ~80MB embedding model download is cached separately, outside the data directory.
 
 If you've never run Claude Code, there's nothing for Longhand to ingest. Come back after you've had a few sessions.
