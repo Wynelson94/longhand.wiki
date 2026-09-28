@@ -2,7 +2,7 @@
 
 **Persistent local memory for Claude Code.** Every tool call, every file edit, every thinking block from every session — stored verbatim on your machine. Searchable, replayable, and recallable by fuzzy natural-language questions. Zero API calls. Zero summaries. Zero decisions made by an AI about what's worth remembering.
 
-*A few honest exceptions: subagent transcripts (`<session>/subagents/*.jsonl`) aren't discovered as separate sessions; a handful of harness bookkeeping entry types (queue state, permission mode, UI titles — see [Architecture](Architecture)) are skipped by design; and opt-in redaction (`redact.enabled`) can mask secret-shaped text before it's stored. Everything else is verbatim.*
+*A few honest exceptions: transcripts over 500MB and individual lines over 50MB (or malformed) are dropped, not parsed; internal plugin/skill files (`skill-injections`, `vercel-plugin` in the path) and subagent transcripts (`<session>/subagents/*.jsonl`) aren't discovered as sessions at all; a handful of harness bookkeeping entry types (queue state, permission mode, UI titles — see [Architecture](Architecture)) are skipped by design; Codex mirror records, turn bookkeeping, encrypted reasoning, and (by default) Codex's own subagent threads are skipped too; and opt-in redaction (`redact.enabled`) can mask secret-shaped text before it's stored — with one known gap, see [Configuration → Hook configuration](Configuration#hook-configuration). Everything else is verbatim.*
 
 ---
 
@@ -27,7 +27,7 @@ Your past sessions are already on disk, written by Claude Code itself, in JSONL 
 
 ## Going deeper
 
-- **[Architecture](Architecture)** — parser → extractors → analysis → storage → recall
+- **[Architecture](Architecture)** — parser → storage (events, vectors, tool pairs, git ops) → analysis → recall
 - **[Configuration](Configuration)** — hook tuning, relevance thresholds, injection size
 - **[Security](Security)** — trust boundaries and threat model
 
@@ -69,7 +69,7 @@ Idempotent. Prints a summary of drift (how many sessions were un-ingested, how m
 
 **Coming from 0.13.x or earlier?** v1.0 removed four deprecated CLI commands (`recap`, `continue`, `patterns`, `reanalyze` — use `status`, `status --session`, `recall`, and `analyze --all` instead) and six MCP tool *listings* (the tools themselves keep answering forever, with a `[DEPRECATED]` note — see [MCP Tools Reference](MCP-Tools-Reference)). The MCP `reconcile` tool also flipped its default from applying fixes to a dry run — pass `fix: true` explicitly now.
 
-**Use Codex too?** After upgrading to 1.1.0, `longhand codex-sync` captures every Codex thread on the machine once; from then on `reconcile --fix` keeps them current. See **[Codex](Codex)**.
+**Use Codex too?** After upgrading to 1.1.0, run `longhand codex-sync` (up to 50 threads per run — re-run, or use `--watch`, to work through a larger backlog); from then on `reconcile --fix` keeps them current. See **[Codex](Codex)**.
 
 ---
 
@@ -77,12 +77,12 @@ Idempotent. Prints a summary of drift (how many sessions were un-ingested, how m
 
 The most common question: *does Longhand consume a lot of tokens when Claude uses it?*
 
-**No — the tools you'll use most are capped by design.** `recall`, `get_session_timeline`, `search`, `recall_project_status`, and `find_commits` all accept a tunable `max_chars` (5 of the 13 tools); `list_sessions` and `list_projects` truncate at a fixed 16,000 characters. A full `recall` across 100+ sessions returns ~4K tokens. Reading one raw session JSONL directly costs 10–50× more. Longhand itself makes zero API calls; the only tokens consumed are the MCP payload Claude reads back. Full breakdown, per-tool caps, and tuning knobs: **[MCP Tools Reference → Token budget](MCP-Tools-Reference#token-budget)**.
+**No — the tools you'll use most are capped by design.** `recall`, `get_session_timeline`, `search`, `recall_project_status`, and `find_commits` all accept a tunable `max_chars` (5 of the 13 tools); `list_sessions` and `list_projects` truncate at a fixed 16,000 characters in their default modes (their `project_id`/`match` modes are uncapped). A full `recall` across 100+ sessions returns ~4K tokens. Reading one raw session JSONL directly costs 10–50× more. Longhand itself makes zero API calls; the only tokens consumed are the MCP payload Claude reads back. Full breakdown, per-tool caps, and tuning knobs: **[MCP Tools Reference → Token budget](MCP-Tools-Reference#token-budget)**.
 
 ---
 
 ## Current status
 
-*Current as of v1.2.3.* Stable, daily-driver tested, security-audited (zero critical findings), on PyPI, available as a Claude Code plugin, and captures Codex Desktop / CLI threads into the same archive, indexing each one on its own once it goes quiet. Validated against the author's own live store: 792 sessions (6 Codex), 269,067 events, 45 projects, 1,809 episodes, 6,632 segments, 3,723 git operations — 5.9 GB SQLite + 1.6 GB Chroma (measured 2026-09-27, Apple M4). Warm recall runs at a 128ms median. 617 unit tests passing.
+*Current as of v1.2.3.* Stable, daily-driver tested, security-audited (zero critical findings), on PyPI, available as a Claude Code plugin, and captures Codex Desktop / CLI threads into the same archive, indexing each one automatically once it goes quiet — as long as `codex-sync` is actually running (the scheduled reconciler, the launchd template, `--watch`, or a `reconcile --fix`; nothing finalizes in the background on its own). Validated against the author's own live store: 792 sessions (6 Codex), 269,067 events, 45 projects, 1,809 episodes, 6,632 segments, 3,723 git operations — 5.9 GB SQLite + 1.6 GB Chroma (measured 2026-09-27, Apple M4). Warm recall runs at a 128ms median. 617 unit tests passing.
 
 Main repo: [github.com/Wynelson94/longhand](https://github.com/Wynelson94/longhand) · [CHANGELOG](https://github.com/Wynelson94/longhand/blob/main/CHANGELOG.md) · [Releases](https://github.com/Wynelson94/longhand/releases)

@@ -10,15 +10,16 @@ Where Longhand is headed, what's actively being worked on, and where contributor
 
 ## Shipped since v1.0 (not previously reflected on this page)
 
-v1.0.0 itself was subtraction plus written promises — see below — but four minor releases have shipped real features since:
+v1.0.0 itself was subtraction plus written promises — see below — but six releases have shipped real fixes and features since (only 1.1.0 and 1.2.0 are actually minor-version bumps; the rest are patch releases):
 
 | Version | What shipped |
 |---|---|
+| 1.0.1 | Three `doctor`-row fixes found by dogfooding 1.0.0 within the hour: the update check now verifies against certifi's CA bundle (fixes a silent `CERTIFICATE_VERIFY_FAILED` on python.org macOS installs) and names the real failure class instead of a generic "offline?"; the transcript-drift row stopped telling already-current users to upgrade; `file-history-delta` got dispositioned into the skip set |
 | 1.1.0 | Codex capture (`codex-sync`, the shared `longhand-shared` server) — see **[Codex](Codex)** |
-| 1.2.0 | The Codex finalizer — archived threads get embeddings/episodes/project-inference on their own once quiet |
+| 1.2.0 | The Codex finalizer — a quiet archived thread gets embeddings/episodes/project-inference, but only while `codex-sync` or `reconcile --fix` is actually running to do it |
 | 1.2.1 | Three MCP-path fixes: `get_session_timeline`'s `limit`/`offset` (previously ignored), the shared server's timeline ordering (previously interleaved subagent threads), and `search`'s auto-scope vs. explicit `session_id` (previously could intersect to zero hits) |
 | 1.2.2 | The recall age-gap note ([#82](https://github.com/Wynelson94/longhand/issues/82)) — flags when the best match is much older than a newer alternative; Codex `compacted` records stop tripping the format-drift warning |
-| 1.2.3 | The six docs-audit fixes listed above ([#95](https://github.com/Wynelson94/longhand/issues/95)) |
+| 1.2.3 | The six docs-audit fixes listed above ([#95](https://github.com/Wynelson94/longhand/issues/95)) — the retired-tool `[DEPRECATED]` preambles themselves are unchanged; what moved was `get_session_timeline`'s tool description and recall's narrative/hook-injected footers |
 
 ## v1.0 promises — status
 
@@ -31,7 +32,7 @@ v1.0 was deliberately boring: mostly subtraction, plus written promises about wh
 | Old-schema fixture database that must keep opening; zero self-deprecation warnings | Shipped 1.0.0 |
 | Surface-consistency check (docs can't silently drift from the registered tool/command list) | Shipped 1.0.0 for README + `CLAUDE.md`; extended to runtime hint text in 1.2.3. The wiki and the plugin's own README aren't covered by this check yet ([#107](https://github.com/Wynelson94/longhand/issues/107)) — this audit-and-fix pass was a manual substitute for that gap. |
 | MCP `reconcile` defaults to a dry run (`fix=true` required to apply) | Shipped 1.0.0; the tool's own schema text caught up to match in 1.2.3 |
-| Windows support tier | Decided at 1.0.0: **best-effort**, not a supported tier. A non-blocking `windows-latest × py3.12` CI leg has been green since v0.13.0 — that's evidence, not a promotion. |
+| Windows support tier | Decided at 1.0.0: **best-effort**, not a supported tier. A non-blocking `windows-latest × py3.12` CI leg exists, but it currently fails in core tests (12 core-test failures per run since at least v1.2.1 — [#112](https://github.com/Wynelson94/longhand/issues/112)), not just native-dependency edge cases. The workflow's own evidence rule is explicit about this case: "red in core → keep the job, claim nothing" — so Windows is unsupported; use WSL2. A separate, unrelated Windows-only test encoding bug introduced in 1.2.3 is tracked as [#111](https://github.com/Wynelson94/longhand/issues/111). |
 
 ---
 
@@ -53,18 +54,21 @@ Each of these came out of a full accuracy pass against the code (2026-09-27) and
 - [#99](https://github.com/Wynelson94/longhand/issues/99) — `~/.longhand` can be created without `0700` permissions in a small number of code paths.
 - [#100](https://github.com/Wynelson94/longhand/issues/100) — `doctor`'s Claude Code MCP row checks `~/.claude.json` directly and misses plugin-provided servers.
 - [#101](https://github.com/Wynelson94/longhand/issues/101) — the update check runs on exit of `shared-mcp`, `mcp serve`, and `demo` (and the scheduled reconciler), not just the interactive CLI.
-- [#102](https://github.com/Wynelson94/longhand/issues/102) — `search`'s project auto-scope can't be deliberately combined with an explicit `session_id`; an explicit `session_id` just turns it off.
+- [#102](https://github.com/Wynelson94/longhand/issues/102) — `search`'s project auto-scope can't be turned *off* on purpose when the query text just happens to resemble a project name; the documented override (`project_name=None`) is a no-op because the MCP bridge treats explicit `null` the same as omitting the key. (Combining an explicit `project_id`/`project_name` with a `session_id` on purpose works fine — that was never the gap.)
 - [#103](https://github.com/Wynelson94/longhand/issues/103) — MCP output caps are inconsistent: 5 of 13 tools are tunable, 2 are fixed, 6 have no cap at all.
 - [#104](https://github.com/Wynelson94/longhand/issues/104) — several CLI commands' session-prefix resolution scans only the 1,000 most recent sessions.
 - [#105](https://github.com/Wynelson94/longhand/issues/105) — `mcp install` writes the macOS Claude Desktop config path regardless of host OS.
 - [#106](https://github.com/Wynelson94/longhand/issues/106) — the `get_stats` tool description promises a `data_dir` field the response doesn't actually include.
 - [#107](https://github.com/Wynelson94/longhand/issues/107) — the surface-consistency test suite doesn't cover the plugin README or this wiki.
+- [#110](https://github.com/Wynelson94/longhand/issues/110) — at-parse-time redaction misses `git_commit_message`; it isn't in `redaction.py`'s covered field list, so it reaches `git_operations.commit_message` unredacted (the retroactive `longhand redact --apply` scan does cover it).
+- [#111](https://github.com/Wynelson94/longhand/issues/111) — a Windows-only test encoding bug introduced in 1.2.3 (test-only, no runtime impact).
+- [#112](https://github.com/Wynelson94/longhand/issues/112) — the Windows CI leg fails in core tests (12 failures/run since at least v1.2.1), not just native-dependency edge cases; per the workflow's own evidence rule that means "claim nothing" for Windows support.
 
 ## Help wanted
 
 - **Documentation** — this wiki gets a full pass roughly per release; between passes, drift shows up as one of the issues above.
 - **Language-specific error pattern matchers** in `longhand/extractors/errors.py` (per-command suppression context landed in v0.13).
-- **New transcript entry-type shapes** for the drift-canary fixture corpora — `tests/fixtures/transcript_shapes/` (Claude Code) and `tests/fixtures/codex_shapes/` (Codex). `scripts/harvest_entry_shapes.py` turns a real transcript into a new fixture in about 5 minutes.
+- **New transcript entry-type shapes** for the drift-canary fixture corpora — `tests/fixtures/transcript_shapes/` (Claude Code) and `tests/fixtures/codex_shapes/` (Codex). `scripts/harvest_entry_shapes.py` scans `~/.claude/projects` and turns an uncovered Claude Code entry type into a new `transcript_shapes/entries.jsonl` fixture in about 5 minutes — it has no Codex support, so new `codex_shapes/entries.jsonl` fixtures are still added by hand (a good first script to extend).
 
 ## Explicitly not planned
 

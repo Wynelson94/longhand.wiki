@@ -6,8 +6,8 @@ Five minutes from clone to your first `longhand recall` returning a real answer 
 
 - **Python 3.10 or higher** — check with `python3 --version`
 - **Claude Code** installed and used at least once (Longhand reads from `~/.claude/projects/`)
-- **macOS or Linux**, tested platforms. **Windows: CI-tested, best-effort** — a `windows-latest × py3.12` leg runs non-blocking on every PR and has been green since v0.13.0, but it's evidence, not a support tier. The launchd background reconciler is macOS-only either way; `longhand hook install`, `prompt-hook install`, and manual `ingest`/`reconcile` work anywhere.
-- **Disk:** typical users need 200–400MB; heavy daily use can reach ~5GB (roughly 12MB per session — SQLite + Chroma together). The ~80MB embedding model download is cached separately, outside the data directory.
+- **macOS or Linux — Windows is not supported; use WSL2.** A non-blocking `windows-latest × py3.12` CI leg exists (`continue-on-error`, so it never blocks a merge), but it currently fails in core tests, not just native-dependency edge cases (12 core-test failures per run since at least v1.2.1 — [#112](https://github.com/Wynelson94/longhand/issues/112)). The workflow's own written policy is explicit: "red in core → keep the job, claim nothing" — so this page claims nothing. The launchd background reconciler is macOS-only regardless.
+- **Disk:** typical users need 200–400MB; heavy daily use can reach several GB (the author's own store: 5.9 GB SQLite + 1.6 GB Chroma = ~7.5GB for 792 sessions, roughly 9.5MB per session, measured 2026-09-27 — SQLite + Chroma together). The ~80MB embedding model download is cached separately, outside the data directory.
 
 If you've never run Claude Code, there's nothing for Longhand to ingest. Come back after you've had a few sessions.
 
@@ -61,7 +61,7 @@ Other flags: `--skip-ingest` skips the backfill entirely; `--skip-analysis` stor
 
 Setup takes about two minutes on a laptop with a year of sessions, and is safe to re-run — but re-running **re-ingests every session** rather than skipping what's already indexed (that incremental skip is `longhand ingest`'s behavior, not `setup`'s).
 
-Want to see the shape of the output before pointing Longhand at your real history? `longhand demo` seeds a sandboxed store under `/tmp/longhand-demo-<timestamp>/` with 3 fictional sessions and walks through `recall` and `recall_project_status` — your real `~/.longhand` and `~/.claude` are never touched.
+Want to see the shape of the output before pointing Longhand at your real history? `longhand demo` seeds a sandboxed store under `$TMPDIR/longhand-demo-<timestamp>/` (that's `/var/folders/.../T/...` on macOS, typically `/tmp/...` on Linux) with 3 fictional sessions and walks through `recall` and `recall_project_status` — the demo corpus and store never touch your real `~/.longhand` or `~/.claude`. One caveat: `demo` isn't excluded from the once-daily update check, so it can still read or write `~/.longhand/update-check.json` on exit (see [Configuration](Configuration)).
 
 First-time ingest on a large history (100+ sessions) can take a few minutes because ChromaDB has to generate embeddings for every event. Subsequent `longhand ingest` runs are incremental — unchanged files are skipped by size — but re-running `longhand setup` always re-ingests everything.
 
@@ -83,7 +83,7 @@ Try a fuzzy time reference:
 longhand recall "the bug I was stuck on a couple weeks ago"
 ```
 
-The time parser handles relative phrases — "yesterday," "last week," "a couple weeks ago," "this month," "a couple/few months ago," "last year," "recently," or "3 days ago" / "2 weeks ago" / "5 months ago" — no exact dates required. It does not parse calendar month names ("in March") or absolute dates; a query without a recognized phrase searches your whole history instead of a time window.
+The time parser recognizes exactly these phrases — no exact dates required, and nothing else: right now / currently, earlier today / this morning, today, yesterday, this week, last week, (a) couple weeks ago, this month, last month, (a) couple months ago, (a) few months ago, last year, this year, recently / lately, and "N day(s)/week(s)/month(s)/year(s) ago". It does **not** parse calendar month names ("in March") or absolute dates; a query without one of the phrases above searches your whole history instead of a time window.
 
 ---
 

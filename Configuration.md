@@ -44,21 +44,22 @@ Set to `false` to make the UserPromptSubmit hook a no-op without uninstalling it
 
 ### Redaction — `redact.enabled` (default `false`)
 
-When `true`, secret-shaped strings (AWS/GitHub/Anthropic/OpenAI/Slack/Stripe keys, JWTs, DB URLs with passwords, SSNs, plausible card numbers) are masked **at parse time**, before anything reaches SQLite, Chroma, or a Codex record — covering raw JSON too. It only affects data ingested *after* it's turned on; run `longhand redact` (scan-only) or `longhand redact --apply` (masks in place and re-embeds affected vectors) to retroactively cover data already in the store. See **[Security](Security)** for the full pattern list and what redaction does and doesn't catch.
+When `true`, secret-shaped strings (see **[Security → Redaction patterns](Security#redaction-patterns)** for the full list) are masked **at parse time** across the main event text fields (`content`, `tool_output`, `error_snippet`, `old_content`, `new_content`), the tool-input JSON, and the raw JSON blob — before any of those reach SQLite, Chroma, or a Codex record. **One known gap:** a git commit message is extracted onto the event as its own field (`git_commit_message`, separate from `tool_output`) and isn't in the at-parse-time field list, so it reaches `git_operations.commit_message` unredacted even with `redact.enabled=true` — filed as [#110](https://github.com/Wynelson94/longhand/issues/110). It only affects data ingested *after* it's turned on; run `longhand redact` (scan-only) or `longhand redact --apply` (masks in place and re-embeds affected vectors) to retroactively cover data already in the store — that retroactive pass **does** cover `git_operations.commit_message`, so a follow-up `redact --apply` closes the #110 gap even though the at-parse-time path doesn't.
 
 ---
 
 ## Storage paths
 
-Everything lives under one data directory: SQLite (`longhand.db`, plus its WAL/SHM files), the ChromaDB vector store (`chroma/`), `config.json`, a project-path cache (`cache/jsonl_project_map.json`), the update-check cache (`update-check.json`), the ingest lockfile (`.ingest.lock`, mode 0600), and `logs/` (`hook-errors-YYYY-MM-DD.log`, `background-ingest.log`, `background-backfill.log`, `reconcile.log`, `codex-sync.log`).
+Everything lives under one data directory: SQLite (`longhand.db`, plus its WAL/SHM files), the ChromaDB vector store (`chroma/`), `config.json`, a project-path cache (`cache/jsonl_project_map.json`), the update-check cache (`update-check.json`), the ingest lockfile (`.ingest.lock`, mode 0600), and `logs/` (`hook-errors-YYYY-MM-DD.log`, `background-ingest-YYYY-MM-DD.log`, `background-backfill-YYYY-MM-DD.log`, `reconcile.log`, `codex-sync.log` — the first three are dated per day, the last two are not).
 
 Resolution order (one rule for most of Longhand, *since v0.13.0*): an explicit `--data-dir` flag > the **`LONGHAND_DATA_DIR`** environment variable > `~/.longhand`. Because child processes inherit the environment variable, setting it relocates the store for the CLI, the hooks, spawned background workers, and the MCP server in one move — and the optional launchd reconciler bakes the resolved path into its plist. `longhand doctor` prints the resolved directory and which source won.
 
-**Two exceptions to that one rule:**
-- **`longhand config --set`** always writes `~/.longhand/config.json`, ignoring both `--data-dir` and `LONGHAND_DATA_DIR` — while the hooks and every reader load the config from the *resolved* data directory. On a relocated store, `config --set` edits a file nothing actually reads ([#96](https://github.com/Wynelson94/longhand/issues/96)). Edit the config file directly in the relocated directory as a workaround.
-- **`--data-dir` passed to `setup`/`ingest`** is not carried into the hook or MCP registration commands those steps run internally, and `doctor` itself takes no `--data-dir` at all. If you need a relocated store, set `LONGHAND_DATA_DIR` rather than relying on `--data-dir` alone — the environment variable is the only thing that reaches every entry point.
+**The exception to that one rule:**
+- **`longhand config --set`** always writes `~/.longhand/config.json`, ignoring both `--data-dir` and `LONGHAND_DATA_DIR` — while the hooks and every reader load the config from the *resolved* data directory. On a relocated store, `config --set` edits a file nothing actually reads ([#96](https://github.com/Wynelson94/longhand/issues/96)). Edit the config file directly in the relocated directory as a workaround. Since `config --set` is the one place that doesn't follow `LONGHAND_DATA_DIR` either, that variable — not `--data-dir` — is still the one thing that reaches every *other* entry point (hooks, MCP servers, spawned background workers, the launchd reconciler).
 
-The data directory is created with `mode=0o700` (owner-only), with a small number of exceptions where a file can be created before that mode is enforced ([#99](https://github.com/Wynelson94/longhand/issues/99)).
+A narrower related point: `ingest`'s own `--data-dir` doesn't need to "carry into" registration anywhere, because `ingest` never registers hooks or an MCP server — only `setup` does both (ingest *and* registration) in one command, and setup's own `doctor` step at the end checks the default/env-resolved store like any other `doctor` call, not whatever `--data-dir` setup itself was passed.
+
+The data directory is *meant* to be `0700` (owner-only): `LonghandStore`'s own setup creates it with `mkdir(mode=0o700, exist_ok=True)`. But two other code paths can create the same directory first, using a bare `mkdir(exist_ok=True)` with no mode at all — the update-check cache writer (writing `update-check.json`) and `config --set` (writing `config.json`) — which leaves it at the process's default umask (commonly `0755`, world-readable). Because `mkdir(..., exist_ok=True)` never changes the mode of a directory that already exists, once one of those two creates it first, `LonghandStore`'s own `mode=0o700` on a later call is a no-op — the directory stays at whatever permissions it was first created with, for good ([#99](https://github.com/Wynelson94/longhand/issues/99)).
 
 ## Environment variables
 
@@ -71,6 +72,8 @@ Without that opt-out, the version check is **not** limited to the interactive CL
 ## Embedding model
 
 Not configurable. Every Chroma collection (events, sessions, projects, segments, episodes) shares one instance of Chroma's bundled `all-MiniLM-L6-v2`, run locally through ONNX on CPU — no GPU, no remote inference, no per-collection model loading. Documents are truncated to 2,000 characters before embedding (the full text is always retrievable from SQLite by ID); upserts batch at 500 documents at a time. The ~80MB model download is cached outside the data directory, at `~/.cache/chroma/onnx_models/all-MiniLM-L6-v2`, so moving or deleting `~/.longhand` doesn't re-trigger the download.
+
+**One exception:** `longhand analyze --all`'s episode-collection rebuild drops and recreates the `episodes` collection without explicitly passing the CPU-pinned embedder, so it falls back to Chroma's own default embedding function instead of the one every other collection uses ([#98](https://github.com/Wynelson94/longhand/issues/98)).
 
 ## MCP server settings
 

@@ -31,7 +31,7 @@ Events, their vectors, tool pairs, and git operations are stored **before** anal
 - **Reconciler:** `longhand reconcile [--fix]` sorts on-disk transcripts into missing, null-project, partially-indexed (stage `pending` — a crash mid-pipeline), and oversize buckets, and handles the Codex side too. The macOS-only launchd job `com.longhand.reconcile` (`longhand schedule install-reconciler`) runs `reconcile --fix` every 30 minutes and bakes the resolved `LONGHAND_DATA_DIR` into its plist, since launchd doesn't read your shell profile.
 - **Self-heal during recall:** a cheap project-inference pass, plus a detached `python -m longhand ingest` spawned in the background when no project matches at all; a background `backfill-episodes` run when the episode vector collection is empty but SQLite already has episode rows.
 - **Codex capture** runs in two passes via `codex-sync` (see below).
-- **Concurrency:** a PID lockfile (`.ingest.lock`, mode 0600). Hooks try once and defer on contention; CLI writers wait up to 15 seconds. SQLite itself runs in WAL mode with a 30-second busy timeout.
+- **Concurrency:** a PID lockfile (`.ingest.lock`, mode 0600). Hooks try once and defer on contention. CLI commands differ by how much a lock conflict matters to them: `analyze`, `reattribute --fix`, and `redact --apply` wait up to 15 seconds for the holder to finish; `ingest` skips immediately with a message; `reconcile --fix` and `db vacuum` exit 1; `codex-sync` reports `"locked": true` in its JSON output and moves on; `setup` just defers whichever individual session's ingest lost the race, without failing the run. SQLite itself runs in WAL mode with a 30-second busy timeout.
 
 ### Codex capture, in detail
 
@@ -59,17 +59,17 @@ Running `analyze` on an archived Codex session is actively harmful, not just use
 
 ## Storage
 
-Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longhand` — created `mode=0o700` (with a small number of known exceptions, [#99](https://github.com/Wynelson94/longhand/issues/99)).
+Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longhand` — *meant* to be created `mode=0o700`, but two other writers (the update-check cache, `config --set`) can create it first at the default umask instead, and a later `mkdir(mode=0o700, exist_ok=True)` never retroactively tightens a directory that already exists ([#99](https://github.com/Wynelson94/longhand/issues/99); see [Configuration](Configuration#storage-paths)).
 
-**SQLite tables:** `sessions`, `events` (including a `raw_json` column — nothing lossy about the verbatim record), `ingestion_log` (`file_size`, `last_offset`, and a `stage` of NULL/`pending`/`events`/`analyzed`/`archived`), `projects`, `session_outcomes`, `episodes` (including `fix_commit_hash`), `tool_pairs`, `git_operations`, `conversation_segments`, `schema_version`, and a `plans_index` view over Write/Edit events touching `~/.claude/plans/*.md`. Migrations run automatically and are numbered (currently 8); a database stamped with a migration this build doesn't know about is refused loudly (`SchemaTooNewError`) rather than opened blind.
+**SQLite tables:** `sessions`, `events` (including a `raw_json` column — nothing lossy about the verbatim record), `ingestion_log` (`file_size`, `last_offset`, and an `analysis_stage` column of NULL/`pending`/`events`/`analyzed`/`archived`), `projects`, `session_outcomes`, `episodes` (including `fix_commit_hash`), `tool_pairs`, `git_operations`, `conversation_segments`, `schema_version`, and a `plans_index` view over Write/Edit events touching `~/.claude/plans/*.md`. Migrations run automatically and are numbered (currently 8); a database stamped with a migration this build doesn't know about is refused loudly (`SchemaTooNewError`) rather than opened blind.
 
 **ChromaDB:** 5 collections — `events`, `sessions`, `projects`, `segments`, `episodes` — sharing **one** CPU-only ONNX `all-MiniLM-L6-v2` embedding model (no GPU, not configurable, not reloaded per collection). Documents are truncated to 2,000 characters before embedding; upserts batch 500 at a time.
 
-**Ingest order** (per session): mark the session `pending`, write the session row + events, embed the events, link tool pairs, extract + store git operations, write the `ingestion_log` entry, then run analysis (or stamp the stage `events` and stop there if `--skip-analysis` was passed).
+**Ingest order** (per session): mark `analysis_stage = 'pending'`, write the session row + events, embed the events, link tool pairs, extract + store git operations, write the `ingestion_log` entry, then run analysis (or stamp `analysis_stage = 'events'` and stop there if `--skip-analysis` was passed).
 
 ---
 
-## Analysis (rule-based, no model)
+## Analysis (rule-based, no LLM)
 
 `analyze_session` first **deletes** the session's existing episodes and segments (safe to re-run; boundaries can shift when extractors change), then:
 
@@ -80,7 +80,7 @@ Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longha
 5. Embeds a whole-session summary.
 6. Stamps the ingestion stage `analyzed`.
 
-`longhand analyze --all` re-runs this over already-ingested sessions but **never re-embeds events themselves** — only `ingest --force` does that. With `--all` specifically, it also clears and rebuilds the *episode* vector collection from current SQLite rows, since a boundary-drawing change can otherwise leave stale embeddings under old episode IDs. `longhand reattribute` re-derives just the project-ownership piece, independently, from the events table (so it still works on sessions whose transcript file has rotated off disk).
+`longhand analyze` (with or without `--all`) re-runs this over already-ingested sessions but **never re-embeds the events themselves** — any command that reaches this point has, by definition, already skipped the one step (`ingest_session`) that embeds events. Getting fresh event vectors requires going through `ingest_session` again: `setup` (full re-ingest), `ingest --force`, `reconcile --fix`, or `codex-sync --semantic`/the finalizer all do. With `--all` specifically, `analyze` additionally clears and rebuilds the *episode* vector collection from current SQLite rows, since a boundary-drawing change can otherwise leave stale embeddings under old episode IDs — but the rebuild recreates the Chroma collection without explicitly passing the CPU-pinned ONNX embedder, so it silently falls back to Chroma's default embedding function instead ([#98](https://github.com/Wynelson94/longhand/issues/98)). `longhand reattribute` re-derives just the project-ownership piece, independently, from the events table (so it still works on sessions whose transcript file has rotated off disk).
 
 ---
 
@@ -95,7 +95,7 @@ Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longha
 7. Always search conversation segments in parallel; fall back to raw events only if episodes fail the quality gate.
 8. Pick a primary result — episodes first, then segments, then the event fallback — with any leftover segments folded into a footer.
 9. Load reconstructed-file-state artifacts for the top episode.
-10. **Age-gap note (1.2.2):** when the query had no time phrase and the top episode is both ≥30 days old and ≥30 days older than the best dated runner-up, attach a note calling that out — ranking itself is never changed by this, it only adds information.
+10. **Age-gap note (1.2.2):** when the query had no time phrase and the top episode is both ≥30 days old and ≥30 days older than the newest of the *other* returned episodes (whichever runner-up has the most recent date, not necessarily rank #2), attach a note calling that out — ranking itself is never changed by this, it only adds information.
 11. Build the markdown narrative.
 
 `recall_project_status` and its staleness detection (the `stale`/`stale_reason` fields other tools also surface) are a related but separate code path from the general-query pipeline above.
@@ -111,7 +111,7 @@ Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longha
 
 ## Doctor rows (in order)
 
-`longhand doctor` (add `--json` for machine-readable output) checks, in this order: the `longhand` CLI is on PATH; version freshness against PyPI (the one check that always goes over the network); the SessionEnd, Stop, and UserPromptSubmit hooks (flagging a stale pre-0.5.2 hook that used the removed `$CLAUDE_TRANSCRIPT_PATH`); the reconciler launchd job (macOS only); Claude Desktop MCP registration; Claude Code MCP registration (checked via `~/.claude.json` directly, so a plugin-provided server can read as "not installed" here even though it works — [#100](https://github.com/Wynelson94/longhand/issues/100)); the resolved data directory and which source won; recent-ingest freshness over the last 7 days (green ≥90%, yellow ≥50%); hook errors over the last 7 days; transcript-format drift over the last 30 days; Codex capture status; count rows (sessions, events, projects, episodes); sessions still needing analysis (excluding archived-but-not-yet-finalized Codex sessions); the Codex finalizer's status; storage size in bytes; and aux/unknown event count.
+`longhand doctor` (add `--json` for machine-readable output) checks, in this order: the `longhand` CLI is on PATH; version freshness against PyPI (the one check that goes over the network — forced fresh on every `doctor` run, unlike the CLI's own cached once-daily check — unless `LONGHAND_NO_UPDATE_CHECK` disables it, in which case this row just reports itself disabled); the SessionEnd, Stop, and UserPromptSubmit hooks (flagging a stale pre-0.5.2 hook that used the removed `$CLAUDE_TRANSCRIPT_PATH`); the reconciler launchd job (macOS only); Claude Desktop MCP registration; Claude Code MCP registration (checked via `~/.claude.json` directly, so a plugin-provided server can read as "not installed" here even though it works — [#100](https://github.com/Wynelson94/longhand/issues/100)); the resolved data directory and which source won; recent-ingest freshness over the last 7 days (green ≥90%, yellow ≥50%); hook errors over the last 7 days; transcript-format drift over the last 30 days; Codex capture status; count rows (sessions, events, projects, episodes); sessions still needing analysis (excluding archived-but-not-yet-finalized Codex sessions); the Codex finalizer's status; storage size in bytes; and aux/unknown event count.
 
 ---
 
@@ -125,7 +125,7 @@ Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longha
 
 - **Everything is local.** SQLite and ChromaDB live in the resolved data directory (`~/.longhand/` by default — relocatable since v0.13.0). No network calls happen during recall.
 - **No summarization.** Events are stored verbatim; the harness-bookkeeping entry types skipped by the parser are noise, not conversation content. The AI is never the gatekeeper of its own memory.
-- **Deterministic analysis.** Rules-based, reproducible, same input → same output. No model in the ingest or analysis path.
+- **Deterministic analysis.** Rules-based, reproducible, same input → same output. No LLM in the ingest or analysis path — the CPU ONNX embedding model runs in both (it's a fixed, non-generative encoder, not a decision-maker), but nothing generates or infers text.
 - **Fail-open hooks.** Claude Code proceeds even if Longhand crashes inside a hook — enforced by `tests/test_hook_guarantees.py` (never raise, never touch the network, never block the prompt).
 - **Parameterized SQL everywhere.** No string concatenation of user input into a query, no command-injection surface.
 
@@ -135,6 +135,6 @@ See **[Configuration → Storage paths](Configuration#storage-paths)** for the f
 
 ## Extending Longhand
 
-- **A new extractor:** add it under `longhand/extractors/`, call it from wherever `_extract_git_operations`/error-detection are invoked in the ingest path, and add fixtures under `tests/fixtures/transcript_shapes/` (Claude Code) or `tests/fixtures/codex_shapes/` (Codex) — `scripts/harvest_entry_shapes.py` helps build those from real transcripts.
+- **A new extractor:** add it under `longhand/extractors/`, call it from wherever `_extract_git_operations`/error-detection are invoked in the ingest path, and add fixtures under `tests/fixtures/transcript_shapes/` (Claude Code) or `tests/fixtures/codex_shapes/` (Codex). Only the Claude Code corpus has tooling: `scripts/harvest_entry_shapes.py` scans `~/.claude/projects` and builds `transcript_shapes/entries.jsonl` fixtures automatically — it has no Codex support, so `codex_shapes/entries.jsonl` fixtures are still written by hand.
 - **A new analysis pass:** add a module under `longhand/analysis/`, wire it into `LonghandStore.analyze_session`, and remember it needs to be idempotent — `analyze_session` deletes and rebuilds a session's derived data on every call.
-- **A new MCP tool:** define its `Tool()` schema in `list_tools()` and its handler in `mcp_server.py`, decide whether it needs a `max_chars` cap (most read-heavy tools should), and add it to `CLAUDE.md`'s decision tree if it changes which tool an agent should reach for first.
+- **A new MCP tool:** define its `Tool()` schema in `list_tools()` **and** add a matching entry to the `_DISPATCH` dict in `mcp_server.py` — a schema with no dispatch entry lists the tool but returns "Unknown tool" the moment it's called. Decide whether it needs a `max_chars` cap (most read-heavy tools should), and add it to `CLAUDE.md`'s decision tree if it changes which tool an agent should reach for first.

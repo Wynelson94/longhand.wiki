@@ -5,10 +5,10 @@
 ## TL;DR
 
 - **Local-only.** Nothing you stored ever leaves your machine. Network activity is limited to the one-time embedding-model download (~80MB, cached outside the data directory), an optional once-daily version check against pypi.org, and commands you explicitly run. The version check is opt-out (`LONGHAND_NO_UPDATE_CHECK=1`) and structurally excluded from the actual hook/plumbing entry points (`ingest-session`, `ingest-live`, `__prompt-hook-run`, `mcp-server`, `context`, `backfill-episodes`) — but it *does* fire on exit of `shared-mcp`, `mcp serve`, `demo`, and the scheduled reconciler's `reconcile --fix`, gated by a 24-hour cache so that's rarely more than once a day in practice. `longhand doctor` forces a fresh check on every run. See **[Configuration](Configuration)** for the full picture.
-- **No shell, ever.** The only subprocesses are fixed, list-form argv (`launchctl`, a detached `python -m longhand ingest` self-heal worker) — nothing derived from JSONL content is ever executed.
+- **No shell, ever.** The only subprocesses are fixed, list-form argv: `launchctl`, and two detached self-heal workers — `python -m longhand ingest` and `python -m longhand backfill-episodes` — neither takes arguments derived from JSONL content or tool output.
 - **Parameterized SQL everywhere.** No user-supplied value is interpolated into SQL — every filter goes through a bound parameter, and `LIKE` wildcards are escaped.
 - **Read-only on source files.** `~/.claude/projects/` (and Codex's `~/.codex/`) are never written to.
-- **Fail-open hooks.** A Longhand crash inside a hook returns `{}` and Claude Code proceeds as if Longhand wasn't there — enforced by `tests/test_hook_guarantees.py`.
+- **Fail-open hooks.** A Longhand crash inside any hook exits 0 without blocking Claude Code — enforced by `tests/test_hook_guarantees.py`. They don't all fail identically: `UserPromptSubmit` prints `{}` (injecting nothing); `SessionEnd` and `Stop` just exit 0 with no stdout, leaving a breadcrumb (`SessionEnd` only) for `reconcile` to catch later.
 
 ## What's defended against
 
@@ -27,15 +27,19 @@ Five items, not four:
 ## Input bounds
 
 - **Parser:** 500MB per session file, 50MB per JSONL line — a line over the limit is skipped, not crashed on, and the rest of the file keeps parsing.
-- **Filters:** any user-supplied keyword/path/project filter is truncated to 500 characters before use.
+- **Filters:** the SQLite-backed keyword/path/project filters (`list_projects`, `list_sessions`, and similar) are truncated to 500 characters before use via a shared helper. Two things this does **not** cover: the shared server's own `LIKE`-escaping helper has no length cap (only its `search` phrase argument is separately capped at 200 characters — see below), and semantic `search`'s `file_path_contains` is an untruncated Python substring check, not a SQL filter.
 - **Hooks:** stdin bounded to 256KB; prompts capped at 8,000 characters before reaching the recall pipeline.
-- **Semantic MCP server:** `limit` capped at 1,000, total output capped at 200,000 characters (on the tools that cap output at all — see **[MCP Tools Reference](MCP-Tools-Reference)**), search queries capped at 2,000 characters.
+- **Semantic MCP server:** `limit` capped at 1,000, search queries capped at 2,000 characters. Where a tool caps output at all (see **[MCP Tools Reference](MCP-Tools-Reference)**), that cap is itself capped at 200,000 characters — except a caller can pass `max_chars <= 0` to disable truncation entirely on those same tools, so 200,000 is a ceiling on the *tunable* cap, not an unconditional one.
 - **Shared MCP server:** search phrases capped at 200 characters, `limit` capped at 50, text/raw-JSON reads served in 8,000-character slices, connection opened read-only, and every query runs against a fixed per-query work budget independent of any argument passed.
 - **Codex capture:** up to 50 rollouts per run, each up to 16 MiB and 20,000 events; larger ones are deferred, never partially imported.
 
 ## Permissions
 
-The `~/.longhand/` data directory and its `logs/` subdirectory are created with `mode=0o700` (owner-only), with a small number of known exceptions where a file can exist before that mode is enforced ([#99](https://github.com/Wynelson94/longhand/issues/99)). The ingest lockfile (`.ingest.lock`) is `0600`. The SQLite and Chroma files themselves inherit the process umask inside that `0700` directory.
+`LonghandStore` creates `~/.longhand/` and its `logs/` subdirectory with `mode=0o700` (owner-only) explicitly. In practice that's not always what lands: the update-check cache writer and `longhand config --set` can each create `~/.longhand/` first, using a bare `mkdir(exist_ok=True)` with no mode — the process's default umask (often `0755`) — and because `mkdir(..., exist_ok=True)` never tightens a directory that already exists, whichever of the three writers gets there first decides the permissions for good ([#99](https://github.com/Wynelson94/longhand/issues/99)). The ingest lockfile (`.ingest.lock`) is explicitly `0600` wherever it's created. The SQLite and Chroma files themselves inherit the process umask inside whatever mode the directory ended up at.
+
+## Redaction patterns
+
+The 13 patterns `redact_text`/`scan_text` match: `aws_access_key_id`, `aws_secret_access_key`, `github_token`, `anthropic_key`, `openai_key`, `google_api_key`, `slack_token`, `stripe_key`, `ssh_private_key`, `jwt_token`, `db_url_with_password`, `ssn`, `credit_card` (Luhn-validated, so test/placeholder numbers aren't flagged). Detection is pattern-based, not exhaustive — an arbitrary high-entropy string isn't caught. Matched values are never logged, printed, or stored; masks keep only the first/last 4 characters and the length. See **[Configuration → Hook configuration](Configuration#hook-configuration)** (the Redaction subsection) for what's covered at parse time versus only by the retroactive `longhand redact` scan (there's a gap between the two — [#110](https://github.com/Wynelson94/longhand/issues/110)).
 
 ## For auditors
 

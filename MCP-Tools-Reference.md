@@ -61,7 +61,7 @@ Start here when deciding which tool to call:
 **For the session that's running right now:** `recall` and `search` are both vector-backed, and embeddings only happen at SessionEnd — so neither one sees the in-progress session yet. `get_session_timeline` works immediately (the Stop hook live-tails every turn), and is the right tool for "what have we done so far this session."
 
 ### 4. "What file did we edit?" or "Show me that file at that point"
-**Use `get_file_history`** for the chronological edit list across all sessions. **Use `replay_file`** to reconstruct exact file state at any point in any session.
+**Use `get_file_history`** for the chronological edit list across all sessions. **Use `replay_file`** to reconstruct the file's state at any point in any session — exact when the session `Write`-anchored it, a best-effort fragment reconstruction otherwise (see the tool's row below).
 
 ### 5. "What did we commit?"
 **Use `find_commits`.** Pass a `query` for cross-session commit search (by message, hash prefix, or branch); pass a `session_id` with no query for every git operation in that session, chronologically.
@@ -70,7 +70,7 @@ Start here when deciding which tool to call:
 **Use `recall_project_status`** with the project name. Returns recent commits, unresolved issues, last session outcome, and conversation context in one call. Git-aware when git data exists, degrades gracefully without it.
 
 ### 7. "What did I do in Codex?"
-Codex sessions live in the same archive with `codex:`-prefixed ids. This server lists and pages them (`list_sessions`, `get_session_timeline`) and `find_commits` sees commits made from Codex — but `recall` and semantic `search` only see a Codex session once it has been finalized — automatically, 30 minutes after the thread goes quiet (1.2.0), or immediately with `longhand codex-sync --semantic` — and only if this server started after that (it keeps the index it opened with). For anything active or recent, use the **[shared server](#the-shared-server-longhand-shared-mcp)**'s `search`.
+Codex sessions live in the same archive with `codex:`-prefixed ids. This server lists and pages them (`list_sessions`, `get_session_timeline`) and `find_commits` sees commits made from Codex — but `recall` and semantic `search` only see a Codex session once it has been finalized, 30 minutes after the thread goes quiet (1.2.0) — and finalizing only happens while `codex-sync` or `reconcile --fix` is actually running (the scheduled reconciler, the launchd template, `codex-sync --watch`, or a manual run); nothing finalizes a quiet thread with no process invoked. `longhand codex-sync --semantic` finalizes immediately. Even once finalized, this server only sees it if it started (or last opened its index) after that point — it keeps the index it opened with. For anything active or recent, use the **[shared server](#the-shared-server-longhand-shared-mcp)**'s `search`.
 
 ---
 
@@ -102,7 +102,7 @@ Avoid these — they waste tokens and return worse results:
 
 ### Pattern D — Investigate a file's history (2 calls)
 1. `get_file_history(file_path)` → every edit chronologically
-2. `replay_file(session_id, file_path)` → exact file state at a point in time
+2. `replay_file(session_id, file_path)` → reconstructed file state at a point in time (exact from a `Write` anchor, a best-effort fragment otherwise)
 
 ---
 
@@ -114,7 +114,7 @@ Grouped by use case.
 
 | Tool | Purpose |
 |------|---------|
-| `recall` | **Start here for "do you remember" queries.** Fuzzy time parsing, project matching, and retrieval in one call. Returns a prebuilt markdown narrative from conversation segments and session timelines, plus matched projects and — when the work left clean problem→fix evidence — high-precision episodes with diffs, verbatim thinking blocks, and reconstructed file states. **Age-gap note (1.2.2):** when the query carries no time phrase and the top episode is both ≥30 days old and ≥30 days older than the next-best match, the narrative leads with "⚠ **Older than the other matches**" naming both dates — ranking itself is never reordered, this only surfaces the gap. The same note is on `RecallResult.age_gap_note` and appears in the UserPromptSubmit hook's injected text as `Note: …`. |
+| `recall` | **Start here for "do you remember" queries.** Fuzzy time parsing, project matching, and retrieval in one call. Returns a prebuilt markdown narrative from conversation segments and session timelines, plus matched projects and — when the work left clean problem→fix evidence — high-precision episodes with diffs, verbatim thinking blocks, and reconstructed file states. **Age-gap note (1.2.2):** when the query carries no time phrase and the top episode is both ≥30 days old and ≥30 days older than the *newest* of the other returned episodes (not necessarily the #2-ranked one — whichever runner-up has the most recent date), the narrative leads with "⚠ **Older than the other matches**" naming both dates — ranking itself is never reordered, this only surfaces the gap. The same note is on `RecallResult.age_gap_note` and appears in the UserPromptSubmit hook's injected text as `Note: …`. |
 | `recall_project_status` | "Where did we leave off on X?" Recent commits, unresolved issues, last outcome, conversation context, and a drift check (`stale` / `stale_reason` point at the `reconcile` tool when on-disk transcripts exceed what's indexed). |
 | `list_projects` | Browse all inferred projects (compact by default; `verbose: true` adds aliases/keywords/languages). Pass **`match`** for fuzzy candidates with scored reasons — "which project did you mean?" |
 
@@ -122,7 +122,7 @@ Grouped by use case.
 
 | Tool | Purpose |
 |------|---------|
-| `search` | Semantic search across all events, with filters (`session_id`, `event_type`, `tool_name`, `file_path_contains`, `project_id`/`project_name`). Pass **`context_events`** with a `session_id` to get each match wrapped in N surrounding events — the windowed-reading mode. When no `session_id`/`project_id`/`project_name` is set, a query that names a project auto-scopes to it (the payload says so via `auto_scoped_to`); passing an explicit `session_id` turns auto-scope off entirely (fixed in 1.2.1 — it used to layer on top and could intersect to zero hits). There's no way to keep auto-scope *and* combine it with a different explicit session ([#102](https://github.com/Wynelson94/longhand/issues/102)). |
+| `search` | Semantic search across all events, with filters (`session_id`, `event_type`, `tool_name`, `file_path_contains`, `project_id`/`project_name`). Pass **`context_events`** with a `session_id` to get each match wrapped in N surrounding events — the windowed-reading mode (that mode only honors `session_id`/`event_type`; other filters are silently ignored — see Key filters below). Auto-scope only triggers when **none** of `session_id`/`project_id`/`project_name` is set and the query text resembles a known project (the payload says so via `auto_scoped_to`); pass `project_id`/`project_name` explicitly alongside a `session_id` any time you want to combine a project and a session **on purpose** — that works fine. What doesn't work: the documented escape hatch. **#102** is that auto-scope can't be turned *off* when you genuinely want an unscoped search whose text happens to resemble a project name — the payload's own hint ("Pass `project_name=None` to override") is a no-op, because the MCP bridge treats an explicit JSON `null` the same as omitting the key, so auto-scope re-triggers anyway. |
 
 ### Session navigation
 
@@ -135,7 +135,7 @@ Grouped by use case.
 
 | Tool | Purpose |
 |------|---------|
-| `find_episodes` | Structured search for problem→fix pairs (`project_ids`, `since`/`until`, `keyword`, `has_fix`, `min_confidence`). Pass **`episode_id`** instead for full detail on one episode: referenced events, diff, and post-fix file state (reconstructed the same way `replay_file` is — see its caveat above). Both modes are uncapped. |
+| `find_episodes` | Structured search for problem→fix pairs (`project_ids`, `since`/`until`, `keyword`, `has_fix`, `min_confidence`). Pass **`episode_id`** instead for full detail on one episode: referenced events, diff, and post-fix file state (reconstructed the same way `replay_file` is — see its caveat below, under File reconstruction). Both modes are uncapped. |
 
 ### File reconstruction
 
@@ -155,7 +155,7 @@ Grouped by use case.
 | Tool | Purpose |
 |------|---------|
 | `list_plans` | Every Write/Edit to `~/.claude/plans/*.md` across your history, newest first — pair with `replay_file` to reconstruct an earlier version of a plan. |
-| `get_stats` | Counts only — sessions, events, tool calls, thinking blocks, file edits, projects, episodes (resolved/unresolved), and the vector count for the *events* collection specifically (not sessions/projects/segments/episodes). **No byte sizes and no `data_dir`** — use `longhand doctor` for storage footprint in bytes. Health check; uncapped output. |
+| `get_stats` | Counts only — `sessions`, `events`, `tool_calls`, `thinking_blocks`, `file_edits`, `projects`, `episodes`, `resolved_episodes`, `low_confidence_episodes`, `resolved_rate_pct`, `outcomes`, `git_operations`, `git_commits`, `segments`, and the vector count for the *events* collection specifically (not sessions/projects/segments/episodes). There is no `unresolved_episodes` field — derive it as `episodes - resolved_episodes - low_confidence_episodes` if you need it. **No byte sizes and no `data_dir`** — use `longhand doctor` for storage footprint in bytes. Health check; uncapped output. |
 | `reconcile` | Re-ingest on-disk transcripts missing from the index (self-heal after a staleness banner). Dry run by default since 1.0 — **pass `fix: true`** to apply. With a Codex home present it also reports and, with `fix`, captures Codex rollouts and finalizes the quiet ones (`codex_on_disk`, `codex_pending`, `codex_skipped_subagents`, `codex_oversize`, `codex_ingested`, `codex_deferred`, and since 1.2.0 `codex_unfinalized`, `codex_settling`, `codex_finalized`). |
 
 ---
@@ -171,7 +171,7 @@ A second, deliberately small MCP server over the same SQLite archive — **four 
 | `get_session_timeline` | Consecutive events of one session (exact `session_id`, no prefix matching), ordered by timestamp with sequence only as a tiebreak — sequence alone would interleave subagent (sidechain) threads, which restart their own sequence at 0 under the parent session_id. Returns `is_sidechain` on each row and hides the parser's `#`-suffixed collision duplicates. `offset`/`limit` (default 10, max 50) paginate. |
 | `get_event_text` | An exact 8,000-character slice of one event's text (`offset` pages through longer records), or its stored raw JSON with `raw: true`. |
 
-What it does *not* do: `recall`, semantic search, file replay, episodes. Those stay on the 13-tool server above, which sees a Codex session once it has been finalized — on its own 30 minutes after the thread goes quiet (1.2.0), or immediately with `longhand codex-sync --semantic`.
+What it does *not* do: `recall`, semantic search, file replay, episodes. Those stay on the 13-tool server above, which sees a Codex session once it has been finalized — 30 minutes after the thread goes quiet, but only while `codex-sync`/`reconcile --fix` is actually running to do the finalizing (1.2.0) — or immediately with `longhand codex-sync --semantic`.
 
 ---
 
@@ -194,7 +194,7 @@ These six names left the `list_tools()` listing at v1.0 — an agent discovering
 
 `search` accepts these filters. Combine aggressively — specificity beats recall for almost every real query.
 
-- `session_id` — supports prefix matching (first 8 chars usually enough) on every semantic-server tool; an ambiguous prefix silently resolves to the most recent matching session. Codex session IDs are prefixed `codex:`, so 8 characters of the underlying thread ID is ambiguous for them — include the `codex:` prefix or more characters. (The shared server's tools require an *exact* `session_id` — no prefix matching there.)
+- `session_id` — supports prefix matching (first 8 chars usually enough) on every semantic-server tool: it's an anchored `LIKE '<prefix>%'` against the full `session_id`, and an ambiguous prefix silently resolves to the most recent matching session. Codex session IDs are stored as `codex:<thread-id>` — a bare thread-ID prefix with no `codex:` matches **nothing** (no session_id starts with it), not "ambiguous, matches many." Include the `codex:` prefix; once you do, keep it long enough (`codex:` plus a handful of characters is usually too short and genuinely is ambiguous across threads). (The shared server's tools require an *exact* `session_id` — no prefix matching there.)
 - `context_events` — with `session_id`: wrap each match in its surrounding conversation. In this mode, only `session_id` and `event_type` are honored — `tool_name`, `file_path_contains`, and the project filters are silently ignored, and `limit` defaults to 3 (not 10) with a 20,000-char cap (not 12,000).
 - `event_type` — `user_message`, `assistant_text`, `assistant_thinking`, `tool_call`, `tool_result`
 - `tool_name` — `Bash`, `Edit`, `Write`, `Read`, `Grep`, etc.
