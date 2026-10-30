@@ -1,6 +1,6 @@
 # Troubleshooting
 
-*Current as of v1.2.3.* First step for any issue: run `longhand doctor`. It reports database, hook, MCP, and index health in one shot.
+*Current as of v1.3.0.* First step for any issue: run `longhand doctor`. It reports database, hook, MCP, and index health in one shot.
 
 ## Ingest
 
@@ -81,6 +81,28 @@ Check `longhand codex-sync --dry-run`. `subagent: true` marks a thread Codex spa
 
 ### `doctor`'s "Transcript format" row names `event_msg/<kind>` or `response_item/<kind>`
 Codex added a record kind Longhand has not dispositioned yet. The records are preserved as `unknown` events with their raw JSON intact — nothing is lost. `pip install -U longhand` is doctor's own suggestion only when a newer release is already cached; otherwise it asks you to report the kind on the issue tracker so it can be dispositioned in a future release. (This is exactly what happened with the `compacted` record type: older stored copies briefly counted as drift, and upgrading to 1.2.2 or later clears that warning retroactively — no re-ingest needed.)
+
+---
+
+## Backup & restore
+
+### `backup init` says "No terminal to confirm on"
+It takes the typed `yes` from a terminal and refuses without one. Read the consent text it printed, then re-run with `--yes` (the path for scripts and non-interactive shells).
+
+### `backup` says backups are disabled, or that the clone's origin is not `backup.remote`
+Run `longhand backup init --remote <url>` again. An existing clone of that remote is kept; a clone of a different remote is refused rather than pushed to.
+
+### `backup` says another backup is running
+`backup.lock` in the data directory is held by a live process — a scheduled auto run or a second terminal. Wait for it. A lock left behind by a dead process is taken over on the next run.
+
+### `doctor`'s Backup row says "last run FAILED"
+The last export or push failed. `longhand backup status` shows the error text; auto-mode failures also land in `~/.longhand/logs/backup.log`. Run `longhand backup` by hand to watch it live. Usual causes: no credential helper or SSH key for the remote on this machine, no network, or a remote that was deleted or made public (a public GitHub remote is refused).
+
+### `restore` reports fewer events than the original store had
+Expected. `restore` re-parses the exported transcript lines with the current parser, exactly like `analyze --all`; entry types the current parser skips stay in the backup but do not become rows. A session that is already present (same content hash) is skipped.
+
+### `restore` lists a session under errors
+Its transcript failed the sha256 check (a damaged clone — `restore --from <url>` into a fresh path re-clones it) or has a line over the parser's limit. The rest of the restore completes either way. See **[Backup & Restore](Backup-and-Restore)**.
 
 ---
 

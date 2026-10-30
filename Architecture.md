@@ -1,6 +1,6 @@
 # Architecture
 
-*Current as of v1.2.3.* How Longhand turns a directory of JSONL files into sub-second semantic recall over your entire Claude Code (and Codex) history.
+*Current as of v1.3.0.* How Longhand turns a directory of JSONL files into sub-second semantic recall over your entire Claude Code (and Codex) history.
 
 ## The pipeline
 
@@ -109,9 +109,24 @@ Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longha
 
 ---
 
+## Backup and restore (1.3.0)
+
+The database file itself cannot go to a git host (GitHub blocks files over 100 MiB and pushes over 2 GB), so the backup is an export of the verbatim record, and restore is the existing ingest path. Everything lives under `longhand/backup/`:
+
+- `export.py` — one session at a time, streamed from `events.raw_json` in event order, one line per distinct stored line, every `redact` pattern masked in the copy (private-key blocks whole), split into 40 MB parts, with a `session.json` carrying the row, the part list, the line count, and the sha256 of the transcript.
+- `state.py` — the local `backup-state.json`: per-session marks (event count, last event timestamp, ingested-at, sha256) that make "what changed?" one `GROUP BY` query, never uploaded.
+- `merge.py` — the never-shrink rule: a staged export that matches the repository's sha is dropped, one whose lines are a subset leaves the repository untouched, otherwise the union is written (repository order first, local-only lines appended). Every change to a live session directory is a sidecar swap (`<dir>.merge` → rename → remove `<dir>.old`), and `recover_interrupted` finishes or undoes whatever a killed run left.
+- `gitrepo.py` — the argv-only git wrapper (`git -c protocol.ext.allow=never -C <clone> …`, `--` before remotes and paths), remote validation, and the GitHub visibility check through `gh`.
+- `service.py` — a run: take `backup.lock`, recover, commit any leftover, fetch and fast-forward (a diverged clone is reset to the remote; nothing is ever rebased), export the changed sessions, commit in batches of about 500 MB, push, write the manifest and the state file. Auto mode is the same function called from `reconcile --fix` at most hourly.
+- `restore.py` — read every `session.json`, verify the sha256 and the line sizes, re-parse Claude transcripts through `JSONLParser` and Codex rollouts through `CodexAdapter`, and `ingest_session` them under the ingest lock; seed the state file so a restored machine that keeps backing up re-exports nothing until a session actually changes.
+
+Vectors, episodes, segments, outcomes and projects are never backed up — restore re-derives them. See **[Backup & Restore](Backup-and-Restore)**.
+
+---
+
 ## Doctor rows (in order)
 
-`longhand doctor` (add `--json` for machine-readable output) checks, in this order: the `longhand` CLI is on PATH; version freshness against PyPI (the one check that goes over the network — forced fresh on every `doctor` run, unlike the CLI's own cached once-daily check — unless `LONGHAND_NO_UPDATE_CHECK` disables it, in which case this row just reports itself disabled); the SessionEnd, Stop, and UserPromptSubmit hooks (flagging a stale pre-0.5.2 hook that used the removed `$CLAUDE_TRANSCRIPT_PATH`); the reconciler launchd job (macOS only); Claude Desktop MCP registration; Claude Code MCP registration (checked via `~/.claude.json` directly, so a plugin-provided server can read as "not installed" here even though it works — [#100](https://github.com/Wynelson94/longhand/issues/100)); the resolved data directory and which source won; recent-ingest freshness over the last 7 days (green ≥90%, yellow ≥50%); hook errors over the last 7 days; transcript-format drift over the last 30 days; Codex capture status; count rows (sessions, events, projects, episodes); sessions still needing analysis (excluding archived-but-not-yet-finalized Codex sessions); the Codex finalizer's status; storage size in bytes; and aux/unknown event count.
+`longhand doctor` (add `--json` for machine-readable output) checks, in this order: the `longhand` CLI is on PATH; version freshness against PyPI (the one check that goes over the network — forced fresh on every `doctor` run, unlike the CLI's own cached once-daily check — unless `LONGHAND_NO_UPDATE_CHECK` disables it, in which case this row just reports itself disabled); the SessionEnd, Stop, and UserPromptSubmit hooks (flagging a stale pre-0.5.2 hook that used the removed `$CLAUDE_TRANSCRIPT_PATH`); the reconciler launchd job (macOS only); Claude Desktop MCP registration; Claude Code MCP registration (checked via `~/.claude.json` directly, so a plugin-provided server can read as "not installed" here even though it works — [#100](https://github.com/Wynelson94/longhand/issues/100)); the resolved data directory and which source won; recent-ingest freshness over the last 7 days (green ≥90%, yellow ≥50%); hook errors over the last 7 days; transcript-format drift over the last 30 days; Codex capture status; count rows (sessions, events, projects, episodes); sessions still needing analysis (excluding archived-but-not-yet-finalized Codex sessions); the Codex finalizer's status; storage size in bytes; and aux/unknown event count. Since 1.3.0 a **Backup** row sits between Storage and Aux/unknown events: `off`, `on · last push <age>`, `auto · last push <age>`, or `<mode> · last run FAILED <age>` when the last run recorded an error.
 
 ---
 
@@ -131,7 +146,7 @@ Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longha
 
 ## Where it lives on disk
 
-See **[Configuration → Storage paths](Configuration#storage-paths)** for the full data-directory layout (SQLite files, `chroma/`, `config.json`, caches, logs, and their permissions).
+See **[Configuration → Storage paths](Configuration#storage-paths)** for the full data-directory layout (SQLite files, `chroma/`, `config.json`, caches, logs, and their permissions). Backups (1.3.0+, opt-in) add `backup/` (the clone), `backup-state.json`, `backup.lock`, and `logs/backup.log`.
 
 ## Extending Longhand
 

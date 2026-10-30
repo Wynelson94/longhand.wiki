@@ -2,6 +2,7 @@
 - [Home](Home)
 - [Getting Started](Getting-Started)
 - [Codex](Codex)
+- [Backup & Restore](Backup-and-Restore)
 
 ### Reference
 - [CLI Reference](CLI-Reference)

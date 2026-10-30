@@ -4,13 +4,15 @@ Where Longhand is headed, what's actively being worked on, and where contributor
 
 ## Current version
 
-**v1.2.3** (2026-09-27) — a docs-accuracy pass turned into six user-facing fixes: the MCP timeline's `tail` now returns the true last N events even past 5,000 events in a session, `setup`'s closing hint points at `status --days 7` instead of the removed `recap`, `setup` and its MCP step are honest about registering Claude **Desktop** and printing the Claude Code command separately, recall's three narrative footers and `get_session_timeline`'s tool description point at `search` with `session_id` and `context_events` instead of the retired `search_in_context`, the MCP `reconcile` schema's stated default now matches its dry-run behavior, and `--skip-analysis` is documented as skipping analysis only — events are still stored and embedded. Full details in the [CHANGELOG](https://github.com/Wynelson94/longhand/blob/main/CHANGELOG.md). GitHub Releases exist for v1.0.0 through v1.2.2; the CHANGELOG is the canonical record either way.
+**v1.3.0** (2026-10-30) — opt-in, git-backed **backup and restore**. `longhand backup init` shows a consent screen (session count, upload size, that the content is verbatim transcripts, that nothing is encrypted, the per-pattern counts of secret-shaped strings that will be masked in the copy) and enables backups only after you type `yes`; `longhand backup` exports every changed session's verbatim transcript, masks every `redact` pattern in the copy only, commits in batches and pushes, and a session in the repository never shrinks when two machines hold different copies; `longhand restore` rebuilds the archive on a new machine with the current parser. Public GitHub remotes are refused. See **[Backup & Restore](Backup-and-Restore)** (https://github.com/Wynelson94/longhand/pull/114, https://github.com/Wynelson94/longhand/pull/115).
+
+**v1.2.3** (2026-09-27), the release before it — a docs-accuracy pass turned into six user-facing fixes: the MCP timeline's `tail` now returns the true last N events even past 5,000 events in a session, `setup`'s closing hint points at `status --days 7` instead of the removed `recap`, `setup` and its MCP step are honest about registering Claude **Desktop** and printing the Claude Code command separately, recall's three narrative footers and `get_session_timeline`'s tool description point at `search` with `session_id` and `context_events` instead of the retired `search_in_context`, the MCP `reconcile` schema's stated default now matches its dry-run behavior, and `--skip-analysis` is documented as skipping analysis only — events are still stored and embedded. Full details in the [CHANGELOG](https://github.com/Wynelson94/longhand/blob/main/CHANGELOG.md). GitHub Releases exist for v1.0.0 through v1.2.2; the CHANGELOG is the canonical record either way.
 
 ---
 
 ## Shipped since v1.0 (not previously reflected on this page)
 
-v1.0.0 itself was subtraction plus written promises — see below — but six releases have shipped real fixes and features since (only 1.1.0 and 1.2.0 are actually minor-version bumps; the rest are patch releases):
+v1.0.0 itself was subtraction plus written promises — see below — but seven releases have shipped real fixes and features since (1.1.0, 1.2.0 and 1.3.0 are the minor-version bumps; the rest are patch releases):
 
 | Version | What shipped |
 |---|---|
@@ -20,6 +22,7 @@ v1.0.0 itself was subtraction plus written promises — see below — but six re
 | 1.2.1 | Three MCP-path fixes: `get_session_timeline`'s `limit`/`offset` (previously ignored), the shared server's timeline ordering (previously interleaved subagent threads), and `search`'s auto-scope vs. explicit `session_id` (previously could intersect to zero hits) |
 | 1.2.2 | The recall age-gap note ([#82](https://github.com/Wynelson94/longhand/issues/82)) — flags when the best match is much older than a newer alternative; Codex `compacted` records stop tripping the format-drift warning |
 | 1.2.3 | The six docs-audit fixes listed above ([#95](https://github.com/Wynelson94/longhand/issues/95)) — the retired-tool `[DEPRECATED]` preambles themselves are unchanged; what moved was `get_session_timeline`'s tool description and recall's three narrative footers |
+| 1.3.0 | Opt-in, git-backed **backup and restore** (`longhand backup`, `longhand restore`): verbatim transcripts to a private git remote you own, secrets masked in the copy, never-shrink merge across machines, a consent screen before anything leaves the machine ([#114](https://github.com/Wynelson94/longhand/pull/114), [#115](https://github.com/Wynelson94/longhand/pull/115)) — see **[Backup & Restore](Backup-and-Restore)** |
 
 ## v1.0 promises — status
 
@@ -38,6 +41,7 @@ v1.0 was deliberately boring: mostly subtraction, plus written promises about wh
 
 ## Exploring (1.x — allowed by the v1.0 promises, deliberately after them)
 
+- **Encryption at rest for the backup copy** (age or a passphrase) — the 1.3.0 backup is plain text in a private repository by design; encryption and non-git targets are the planned follow-ups. Open.
 - **Single-writer daemon** — replace the lockfile protocol with one writer process; internal change, no surface impact. Open.
 - **ChromaDB replacement spike** — sqlite-vec or an FTS5 hybrid, measured with `scripts/recall_diff.py` before/after. Would drop the ~80MB ONNX download and the heaviest dependency. Open.
 - **`raw_json` deduplication** — an `entries` table keyed by entry hash; the design exists, execution is 1.x. Open.
@@ -62,6 +66,7 @@ Each of these came out of a full accuracy pass against the code (2026-09-27) and
 - [#107](https://github.com/Wynelson94/longhand/issues/107) — the surface-consistency test suite doesn't cover the plugin README or this wiki.
 - [#110](https://github.com/Wynelson94/longhand/issues/110) — at-parse-time redaction misses `git_commit_message`; it isn't in `redaction.py`'s covered field list, so it reaches `git_operations.commit_message` unredacted (the retroactive `longhand redact --apply` scan does cover it).
 - [#112](https://github.com/Wynelson94/longhand/issues/112) — the Windows CI leg fails in core tests (12 failures/run since at least v1.2.1), not just native-dependency edge cases; per the workflow's own evidence rule that means "claim nothing" for Windows support.
+- From the 1.3.0 backup review (2026-10-30), each deferred rather than blocking the release: [#116](https://github.com/Wynelson94/longhand/issues/116) GitHub host detection misses `GitHub.com`/`www.`/`ssh.github.com`/SSH aliases and visibility is checked only at init; [#117](https://github.com/Wynelson94/longhand/issues/117) a remote URL with embedded credentials is accepted and stored; [#118](https://github.com/Wynelson94/longhand/issues/118) GitHub's 100 MiB file and 2 GB push limits are not guarded on pathological inputs; [#119](https://github.com/Wynelson94/longhand/issues/119) `backup --no-push` still fetches; [#120](https://github.com/Wynelson94/longhand/issues/120) the change scan takes ~11 s per pass on an 880-session store and runs twice per run; [#121](https://github.com/Wynelson94/longhand/issues/121) a clone created with `--path` outside the data dir gets the default umask; [#122](https://github.com/Wynelson94/longhand/issues/122) no `.gitattributes`, so a global CRLF setting would double transcripts on merge; [#123](https://github.com/Wynelson94/longhand/issues/123) two CLI message polish items; [#124](https://github.com/Wynelson94/longhand/issues/124) one event id can belong to two sessions and ingest order decides which owns it; [#125](https://github.com/Wynelson94/longhand/issues/125) `file_snapshot` lines without a session id become orphan events.
 
 ## Help wanted
 
@@ -71,7 +76,7 @@ Each of these came out of a full accuracy pass against the code (2026-09-27) and
 
 ## Explicitly not planned
 
-- **Cloud-hosted version** — would violate the local-only design principle. Everything stays on your machine.
+- **Cloud-hosted version** — would violate the local-only design principle. Everything stays on your machine. (The opt-in `backup` pushes to a git remote *you* own and control; Longhand hosts nothing.)
 - **An LLM in the ingest path** — analysis stays deterministic and free; any future model-assisted extraction will be opt-in, local, and layered on top.
 
 ---

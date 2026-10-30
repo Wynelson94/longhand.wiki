@@ -1,6 +1,6 @@
 # CLI Reference
 
-*Current as of v1.2.3.* Longhand exposes **23 commands plus 6 subcommand groups** — run `longhand --help` for the always-true list, or `longhand <command> --help` for a command's full flags. Most commands that touch the store take `--data-dir` to point at a non-default location (or set `LONGHAND_DATA_DIR`, which every entry point except `config --set` respects — [#96](https://github.com/Wynelson94/longhand/issues/96)). The commands that **don't** take `--data-dir` at all: `demo`, `doctor`, `shared-mcp`, `hook install`/`uninstall`, `prompt-hook install`/`uninstall`, `mcp install`/`uninstall`/`serve`, and `schedule install-reconciler`/`uninstall-reconciler`. Of those, `doctor`, `shared-mcp`, `mcp serve`, and the reconciler job use the default/env-resolved store; `demo` builds its own throwaway store under `$TMPDIR`; and the `hook`, `prompt-hook`, and `mcp install`/`uninstall` commands only edit config files and never open a store. `config` accepts `--data-dir` but ignores it ([#96](https://github.com/Wynelson94/longhand/issues/96)).
+*Current as of v1.3.0.* Longhand exposes **24 commands plus 7 subcommand groups** — run `longhand --help` for the always-true list, or `longhand <command> --help` for a command's full flags. Most commands that touch the store take `--data-dir` to point at a non-default location (or set `LONGHAND_DATA_DIR`, which every entry point except `config --set` respects — [#96](https://github.com/Wynelson94/longhand/issues/96)). The commands that **don't** take `--data-dir` at all: `demo`, `doctor`, `shared-mcp`, `hook install`/`uninstall`, `prompt-hook install`/`uninstall`, `mcp install`/`uninstall`/`serve`, and `schedule install-reconciler`/`uninstall-reconciler`. Of those, `doctor`, `shared-mcp`, `mcp serve`, and the reconciler job use the default/env-resolved store; `demo` builds its own throwaway store under `$TMPDIR`; and the `hook`, `prompt-hook`, and `mcp install`/`uninstall` commands only edit config files and never open a store. `config` accepts `--data-dir` but ignores it ([#96](https://github.com/Wynelson94/longhand/issues/96)).
 
 ## Setup & health
 
@@ -11,10 +11,10 @@ One-shot orchestrator: ingest + install hooks + register MCP + doctor. Five step
 Try Longhand on a fake 3-session corpus (a Stripe webhook bug, an auth migration, a downstream 401 fix) without touching your real history. Seeds a sandboxed store under `$TMPDIR/longhand-demo-<timestamp>/` (not literally `/tmp` — `/var/folders/.../T/...` on macOS), runs `recall` and `recall_project_status` against it, then cleans up unless `--keep`. It is not excluded from the update check, so it can still touch `~/.longhand/update-check.json` on exit.
 
 ### `longhand config [--show/--edit] [--set KEY=VALUE] [--data-dir DIR]`
-View or edit the `hook.*` and `redact.*` keys in `~/.longhand/config.json`. `--set hook.min_relevance=3.0` writes a key; bare `config` prints the current hook config table. **`--set` always writes `~/.longhand/config.json`, ignoring `--data-dir`/`LONGHAND_DATA_DIR`** even though the hooks read the *resolved* data dir's copy — on a relocated store the two can silently diverge ([#96](https://github.com/Wynelson94/longhand/issues/96)). `--edit` currently does nothing at all — the `show`/`edit` choice is never read, so the table prints either way. See **[Configuration](Configuration)**.
+View or edit the `hook.*` and `redact.*` keys in `~/.longhand/config.json` — and, since 1.3.0, `backup.auto`, the only `backup.*` key `--set` accepts (the rest are written by `backup init`). `--set hook.min_relevance=3.0` writes a key; bare `config` prints the current hook config table. **`--set` always writes `~/.longhand/config.json`, ignoring `--data-dir`/`LONGHAND_DATA_DIR`** even though the hooks read the *resolved* data dir's copy — on a relocated store the two can silently diverge ([#96](https://github.com/Wynelson94/longhand/issues/96)). `--edit` currently does nothing at all — the `show`/`edit` choice is never read, so the table prints either way. See **[Configuration](Configuration)**.
 
 ### `longhand doctor [--json]`
-Verify installation. Takes no `--data-dir` — always checks the resolved default/env store. See **[Architecture → Doctor rows](Architecture#doctor-rows-in-order)** for the full, ordered list of checks (hooks, MCP registration for both Desktop and Code, data directory, ingest freshness, hook errors, transcript-format drift, Codex capture/finalizer, storage size, aux/unknown events). First thing to run when something isn't working.
+Verify installation. Takes no `--data-dir` — always checks the resolved default/env store. See **[Architecture → Doctor rows](Architecture#doctor-rows-in-order)** for the full, ordered list of checks (hooks, MCP registration for both Desktop and Code, data directory, ingest freshness, hook errors, transcript-format drift, Codex capture/finalizer, storage size, backup state, aux/unknown events). First thing to run when something isn't working.
 
 ---
 
@@ -40,6 +40,30 @@ Scan the local store for secret-shaped strings (the 13 patterns listed in [Secur
 
 ### `longhand db vacuum [--prune-aux]`
 Reclaim disk space by running SQLite `VACUUM` (which needs free disk at least the size of the current DB file, and refuses to run — exit 1 — if there isn't enough, or if another ingest is running). **`--prune-aux` deletes every row stored as `event_type = 'unknown'`** before vacuuming — that's broader than just harness orchestration noise: it also removes the deliberately-preserved `summary`/`pr-link`/`worktree-state`/`frame-link` rows and any genuine upstream-drift records doctor's "Transcript format" row was counting. The source JSONLs remain the recovery path if you ever need that data back.
+
+---
+
+## Backup & restore
+
+Opt-in and off by default: nothing leaves the machine until you have read the consent screen and typed `yes`. The full guide is **[Backup & Restore](Backup-and-Restore)**.
+
+### `longhand backup init --remote <url> [--path DIR] [--create] [--yes]`
+Turn backups on. Validates the remote (`https://`, `ssh://`, `file://`, `user@host:path`, or an absolute path; a leading `-` or any `::` transport helper is refused), refuses a public or organization-internal GitHub repository (checked through `gh` when it is installed; `--create` makes a private one first; when visibility cannot be determined you type `private` to attest), measures the archive, and prints exactly what would be uploaded — session count, upload size, that the content is verbatim transcripts including thinking and tool output, that nothing is encrypted, the per-pattern counts of secret-shaped strings that will be masked in the copy, and the current `redact.enabled` state. Only after you type `yes` does it clone (or init) the repository and write the `backup.*` keys to `config.json`. `--yes` skips the prompt for scripts; without a terminal and without `--yes` it refuses. The clone lives at `~/.longhand/backup/` unless `--path` moves it; an existing clone of the same remote is kept.
+
+### `longhand backup [--dry-run] [--no-push] [--no-mask] [--data-dir DIR]`
+Export every session that changed since the last run as its verbatim transcript (one line per distinct stored line, split into 40 MB parts), mask every `longhand redact` pattern in the copy only, commit in batches of about 500 MB, and push. A session in the repository never shrinks: when two machines hold different copies, the union is kept. `--dry-run` prints the plan (sessions to add or update, bytes, mask counts per pattern) and changes nothing; `--no-push` commits locally; `--no-mask` exports verbatim and needs a terminal plus the typed word `verbatim`. Counts only are ever printed, never matched values. Exit 1 when the push fails.
+
+### `longhand backup status`
+Enabled/auto state, remote, clone path, sessions backed up, sessions pending (changed since the last run), unpushed commits, last run and last push, last error, clone size, and the mask counts of the last run.
+
+### `longhand backup auto on | off`
+Let the scheduled `reconcile --fix` run (`schedule install-reconciler`, every 30 minutes on macOS) push at most once an hour, only when something changed, masking always on. Failures go to `~/.longhand/logs/backup.log` and never affect the reconciler. Same as `config --set backup.auto=true`.
+
+### `longhand backup disable`
+Turn backups off. The clone and the remote are left as they are.
+
+### `longhand restore [--from <url>|<path>] [--data-dir DIR] [--skip-analysis]`
+Rebuild the archive from a backup. Clones the remote when `--from` is a URL and no clone exists (an existing clone of the same remote is fetched; a clone of a different remote is refused), verifies every transcript's sha256, and re-parses each one with the current parser into the store under the ingest lock — so the restored event count is the current parser's view of the lines, not necessarily the original row count. Sessions already present are skipped by content hash, one broken session is reported and never aborts the rest, `config.json` is copied back only when the data directory has none, and Codex rollouts come back through the Codex adapter. Then run `longhand backup init --remote <url>` on the new machine to keep backing up (it sees the clone and skips it).
 
 ---
 
@@ -122,4 +146,4 @@ Install (or remove) a **macOS-only** launchd job, `com.longhand.reconcile`, that
 
 ## Internal / hidden commands
 
-Not shown in `--help`, not part of the 23 above, and not meant to be run directly — documented here only so their names aren't a mystery in a settings file or a process list: `context` (the query → hook-injection-text formatter that `__prompt-hook-run` calls; useful standalone to preview roughly what the hook would inject for a given prompt — but not *exactly*: run standalone it defaults its relevance threshold to 2.0 where the hook passes 2.5, and it has no `max_inject_chars` cap at all, that's applied by `__prompt-hook-run` afterward), `ingest-session` / `ingest-live` (what the SessionEnd/Stop hooks actually invoke), `__prompt-hook-run` (the UserPromptSubmit hook's entry point), `mcp-server` (equivalent to `mcp serve`, and what `mcp install` actually points Claude Desktop at), and `backfill-episodes` (self-heal path `recall` spawns in the background when the episode vector collection is empty but SQLite has episode rows).
+Not shown in `--help`, not part of the 24 above, and not meant to be run directly — documented here only so their names aren't a mystery in a settings file or a process list: `context` (the query → hook-injection-text formatter that `__prompt-hook-run` calls; useful standalone to preview roughly what the hook would inject for a given prompt — but not *exactly*: run standalone it defaults its relevance threshold to 2.0 where the hook passes 2.5, and it has no `max_inject_chars` cap at all, that's applied by `__prompt-hook-run` afterward), `ingest-session` / `ingest-live` (what the SessionEnd/Stop hooks actually invoke), `__prompt-hook-run` (the UserPromptSubmit hook's entry point), `mcp-server` (equivalent to `mcp serve`, and what `mcp install` actually points Claude Desktop at), and `backfill-episodes` (self-heal path `recall` spawns in the background when the episode vector collection is empty but SQLite has episode rows).

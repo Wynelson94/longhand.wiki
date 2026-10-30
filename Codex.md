@@ -2,7 +2,7 @@
 
 **One archive for Claude Code and Codex.** From 1.1.0, Longhand captures Codex Desktop and Codex CLI threads (the "rollouts" under `~/.codex/sessions` and `~/.codex/archived_sessions` — or wherever `$CODEX_HOME` points) into the same `~/.longhand` archive the Claude Code hooks write. Codex sessions are namespaced `codex:<thread-id>`, so nothing collides, and a question asked in either client can be answered from work done in the other.
 
-*Current as of v1.2.3.* The repo copy of this guide is [`docs/codex.md`](https://github.com/Wynelson94/longhand/blob/main/docs/codex.md).
+*Current as of v1.3.0.* The repo copy of this guide is [`docs/codex.md`](https://github.com/Wynelson94/longhand/blob/main/docs/codex.md).
 
 ---
 
@@ -91,6 +91,10 @@ On Linux, run `--watch` in a persistent terminal or schedule `longhand codex-syn
 This is shared, retrievable history — not a transfer of a model's live context. Only locally saved rollouts are available.
 
 ---
+
+## Backing up Codex threads
+
+`longhand backup` (1.3.0+, opt-in) exports captured Codex rollouts alongside Claude transcripts — they live under `sessions/codex/` in the backup repository — and `longhand restore` brings them back through the same Codex adapter `codex-sync` uses. See **[Backup & Restore](Backup-and-Restore)**.
 
 ## Troubleshooting
 

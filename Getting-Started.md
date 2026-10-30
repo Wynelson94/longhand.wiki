@@ -126,6 +126,7 @@ If `doctor` looks clean but something still isn't working, see the **[Troublesho
 ## Next steps
 
 - **[MCP Tools Reference](MCP-Tools-Reference)** — learn what Claude can call
-- **[CLI Reference](CLI-Reference)** — browse the 23 commands
+- **[CLI Reference](CLI-Reference)** — browse the 24 commands
 - **[Codex](Codex)** — using Codex too? Capture its threads into the same archive and search both from either client
+- **[Backup & Restore](Backup-and-Restore)** — opt-in push of the archive to a private git repo you own (needs `git` on PATH), and `restore` on a new machine
 - **[Configuration](Configuration)** — tune hook behavior and relevance thresholds

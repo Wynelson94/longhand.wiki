@@ -1,6 +1,6 @@
 # Configuration
 
-*Current as of v1.2.3.* Longhand ships with sensible defaults. You can tune hook behavior, relevance thresholds, injection size, and opt-in redaction for your workflow.
+*Current as of v1.3.0.* Longhand ships with sensible defaults. You can tune hook behavior, relevance thresholds, injection size, and opt-in redaction for your workflow.
 
 ## Viewing current config
 
@@ -48,9 +48,17 @@ When `true`, secret-shaped strings (see **[Security → Redaction patterns](Secu
 
 ---
 
+### Backup — `backup.*` (off until `backup init`)
+
+`longhand backup init` writes four keys after you have accepted its consent screen: `backup.enabled` (`true`), `backup.remote` (the git remote it validated), `backup.path` (the clone, default `~/.longhand/backup`), and `backup.auto` (`false`). **`config --set` accepts only `backup.auto`** in this namespace (`longhand config --set backup.auto=true`, the same as `backup auto on`); the other three are owned by `backup init` and `backup disable`, so a hand-edited remote can never bypass the private-repository check. With `backup.auto` on, the scheduled `reconcile --fix` pushes at most once an hour and only when something changed. See **[Backup & Restore](Backup-and-Restore)**.
+
+---
+
 ## Storage paths
 
 Everything lives under one data directory: SQLite (`longhand.db`, plus its WAL/SHM files), the ChromaDB vector store (`chroma/`), `config.json`, a project-path cache (`cache/jsonl_project_map.json`), the update-check cache (`update-check.json`), the ingest lockfile (`.ingest.lock`, mode 0600), and `logs/` (`hook-errors-YYYY-MM-DD.log`, `background-ingest-YYYY-MM-DD.log`, `background-backfill-YYYY-MM-DD.log`, `reconcile.log`, `codex-sync.log` — the first three are dated per day, the last two are not).
+
+Once backups are on (1.3.0+), four more entries appear: `backup/` (the clone, unless `backup init --path` put it elsewhere), `backup-state.json` (per-session marks from the last run, mode 0600, never in the repository), `backup.lock` (held for the duration of a run), and `logs/backup.log` (auto-mode outcomes and failures).
 
 Resolution order (one rule for most of Longhand, *since v0.13.0*): an explicit `--data-dir` flag > the **`LONGHAND_DATA_DIR`** environment variable > `~/.longhand`. Because child processes inherit the environment variable, setting it relocates the store for the CLI, the hooks, spawned background workers, and the MCP server in one move — and the optional launchd reconciler bakes the resolved path into its plist. `longhand doctor` prints the resolved directory and which source won.
 

@@ -4,7 +4,7 @@ Longhand exposes **13 active tools** to Claude agents via the MCP protocol. Six 
 
 If you're writing prompts or building agents that talk to Longhand, the decision tree below is the most important section. Wrong tool choice is the biggest source of wasted tokens in recall flows.
 
-*Current as of v1.2.3.* Using Codex too? The four-tool **[shared server](#the-shared-server-longhand-shared-mcp)** is documented below.
+*Current as of v1.3.0.* Using Codex too? The four-tool **[shared server](#the-shared-server-longhand-shared-mcp)** is documented below.
 
 ---
 

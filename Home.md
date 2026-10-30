@@ -23,12 +23,13 @@ Your past sessions are already on disk, written by Claude Code itself, in JSONL 
 - **[Getting Started](Getting-Started)** — install, setup, first recall in under 5 minutes
 - **[Codex](Codex)** — one archive for Claude Code *and* Codex: capture Codex threads, search both from either client (1.1.0+)
 - **[MCP Tools Reference](MCP-Tools-Reference)** — the 13 tools Claude agents can call, with a decision tree and [token budget](MCP-Tools-Reference#token-budget), plus the four-tool shared server
-- **[CLI Reference](CLI-Reference)** — the 23 commands (plus 6 subcommand groups) you can run from the terminal
+- **[Backup & Restore](Backup-and-Restore)** — opt-in: push the archive, secrets masked in the copy, to a private git repo you own; `restore` rebuilds it on a new machine
+- **[CLI Reference](CLI-Reference)** — the 24 commands (plus 7 subcommand groups) you can run from the terminal
 
 ## Going deeper
 
 - **[Architecture](Architecture)** — parser → storage (events, vectors, tool pairs, git ops) → analysis → recall
-- **[Configuration](Configuration)** — hook tuning, relevance thresholds, injection size
+- **[Configuration](Configuration)** — hook tuning, relevance thresholds, injection size, backup keys
 - **[Security](Security)** — trust boundaries and threat model
 
 ## When things break
@@ -83,6 +84,6 @@ The most common question: *does Longhand consume a lot of tokens when Claude use
 
 ## Current status
 
-*Current as of v1.2.3.* Stable, daily-driver tested, security-audited (zero critical findings), on PyPI, available as a Claude Code plugin, and captures Codex Desktop / CLI threads into the same archive, indexing each one automatically once it goes quiet — as long as `codex-sync` is actually running (the scheduled reconciler, the launchd template, `--watch`, or a `reconcile --fix`; nothing finalizes in the background on its own). Validated against the author's own live store: 792 sessions (6 Codex), 269,067 events, 45 projects, 1,809 episodes, 6,632 segments, 3,723 git operations — 5.9 GB SQLite + 1.6 GB Chroma (measured 2026-09-27, Apple M4). Warm recall runs at a 128ms median. 617 unit tests passing.
+*Current as of v1.3.0.* Stable, daily-driver tested, security-audited (zero critical findings), on PyPI, available as a Claude Code plugin, and captures Codex Desktop / CLI threads into the same archive, indexing each one automatically once it goes quiet — as long as `codex-sync` is actually running (the scheduled reconciler, the launchd template, `--watch`, or a `reconcile --fix`; nothing finalizes in the background on its own). Validated against the author's own live store: 792 sessions (6 Codex), 269,067 events, 45 projects, 1,809 episodes, 6,632 segments, 3,723 git operations — 5.9 GB SQLite + 1.6 GB Chroma (measured 2026-09-27, Apple M4). Warm recall runs at a 128ms median. 617 unit tests passing. Since 1.3.0 the whole archive can be backed up — opt-in, after a consent screen, secrets masked in the copy — to a private git repository you own, and restored from it on a new machine.
 
 Main repo: [github.com/Wynelson94/longhand](https://github.com/Wynelson94/longhand) · [CHANGELOG](https://github.com/Wynelson94/longhand/blob/main/CHANGELOG.md) · [Releases](https://github.com/Wynelson94/longhand/releases)
