@@ -2,7 +2,7 @@
 
 **One archive for Claude Code and Codex.** From 1.1.0, Longhand captures Codex Desktop and Codex CLI threads (the "rollouts" under `~/.codex/sessions` and `~/.codex/archived_sessions` — or wherever `$CODEX_HOME` points) into the same `~/.longhand` archive the Claude Code hooks write. Codex sessions are namespaced `codex:<thread-id>`, so nothing collides, and a question asked in either client can be answered from work done in the other.
 
-*Current as of v1.3.0.* The repo copy of this guide is [`docs/codex.md`](https://github.com/Wynelson94/longhand/blob/main/docs/codex.md).
+*Current as of v1.3.1.* The repo copy of this guide is [`docs/codex.md`](https://github.com/Wynelson94/longhand/blob/main/docs/codex.md).
 
 ---
 
@@ -86,7 +86,7 @@ On Linux, run `--watch` in a persistent terminal or schedule `longhand codex-syn
 - **Bounds.** Per run: up to 50 sessions, each up to 16 MiB and 20,000 events. Larger rollouts are reported as `deferred`, never partially imported. Raise the bounds with `--limit`, `--max-file-kb`, and `--max-events`. These are input bounds, not a memory ceiling — the default capture never loads a model.
 - **Drift is never silent.** A `response_item`/`event_msg` shape Longhand does not recognize is preserved as an `unknown` event with its raw JSON intact, and surfaces in `longhand doctor`'s "Transcript format" row as `response_item/<kind>` or `event_msg/<kind>`; an unrecognized *top-level* record type (not wrapped in either of those) surfaces under its own bare name instead. Since 1.2.2, a skip type that was stored as `unknown` before Longhand knew to skip it (like older `compacted` records) is treated as understood, not counted as drift. `tests/fixtures/codex_shapes/` regression-gates every known shape — it's a second fixture corpus alongside `tests/fixtures/transcript_shapes/` (Claude Code), but only the Claude Code one has a harvesting tool: `scripts/harvest_entry_shapes.py` scans `~/.claude/projects` and only checks against `transcript_shapes/entries.jsonl` — it has no Codex support. New Codex shapes are added to `tests/fixtures/codex_shapes/entries.jsonl` by hand.
 - **Shell commands are understood; scripts are text.** Commands run through Codex's shell tools, and the `cmd:` literals inside its `exec` scripts, feed error detection and git extraction, so commits made from Codex show up in `find_commits` and `longhand git-log`. Patches and the rest of a script stay recorded text — they are not translated into Claude-style file replay.
-- **Redaction and locks apply.** Opt-in secret redaction covers Codex records. Capture runs under the same ingest lock as the hooks; a Claude hook that fires while a capture holds the lock skips that turn, and the reconciler heals it.
+- **Redaction and locks apply.** Opt-in secret redaction covers Codex records. Capture runs under the same ingest lock as the hooks; a Claude hook that fires while a capture holds the lock hands that turn to a background retry, which reads it as soon as the lock frees.
 
 This is shared, retrievable history — not a transfer of a model's live context. Only locally saved rollouts are available.
 

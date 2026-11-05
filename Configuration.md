@@ -1,6 +1,6 @@
 # Configuration
 
-*Current as of v1.3.0.* Longhand ships with sensible defaults. You can tune hook behavior, relevance thresholds, injection size, and opt-in redaction for your workflow.
+*Current as of v1.3.1.* Longhand ships with sensible defaults. You can tune hook behavior, relevance thresholds, injection size, and opt-in redaction for your workflow.
 
 ## Viewing current config
 
@@ -8,7 +8,7 @@
 longhand config
 ```
 
-Prints a table of every `hook.*` key plus `redact.enabled`, each with its current value and a one-line description, followed by the config file's path:
+Prints a table of every `hook.*` key plus `redact.enabled` and, since 1.3.0, the four `backup.*` keys, each with its current value and a one-line description, followed by the config file's path:
 
 ```
 Key                    Value   Description
@@ -17,12 +17,16 @@ hook.max_inject_chars  2000    Max characters injected per prompt (controls toke
 hook.max_episodes      2       Max episodes to consider per query
 hook.enabled           True    Whether the prompt hook is active
 redact.enabled         False   Mask secret-shaped strings (API keys, tokens) at ingest
+backup.enabled         False   Git-backed backup of the archive (opt-in)
+backup.auto            False   Hourly pushes from the scheduled reconciler
+backup.remote          —       Where the backup goes (set by backup init)
+backup.path            —       The clone (default <data dir>/backup)
 
 Config file: /Users/you/.longhand/config.json
 Edit with: longhand config --set hook.min_relevance=3.0
 ```
 
-Edit a key with `longhand config --set <key>=<value>`, e.g. `longhand config --set hook.min_relevance=3.0` or `longhand config --set redact.enabled=true`. Only `hook.*` and `redact.*` keys are accepted. `--edit` is also a flag on this command, but today it does nothing at all — the table still prints, and there's no interactive editor ([#96](https://github.com/Wynelson94/longhand/issues/96)).
+Edit a key with `longhand config --set <key>=<value>`, e.g. `longhand config --set hook.min_relevance=3.0` or `longhand config --set redact.enabled=true`. Only `hook.*`, `redact.*`, and (since 1.3.0) `backup.auto` are accepted; `backup.enabled`, `backup.remote`, and `backup.path` are written by `backup init`. `--edit` is also a flag on this command, but today it does nothing at all — the table still prints, and there's no interactive editor ([#96](https://github.com/Wynelson94/longhand/issues/96)).
 
 ## Hook configuration
 
@@ -56,14 +60,14 @@ When `true`, secret-shaped strings (see **[Security → Redaction patterns](Secu
 
 ## Storage paths
 
-Everything lives under one data directory: SQLite (`longhand.db`, plus its WAL/SHM files), the ChromaDB vector store (`chroma/`), `config.json`, a project-path cache (`cache/jsonl_project_map.json`), the update-check cache (`update-check.json`), the ingest lockfile (`.ingest.lock`, mode 0600), and `logs/` (`hook-errors-YYYY-MM-DD.log`, `background-ingest-YYYY-MM-DD.log`, `background-backfill-YYYY-MM-DD.log`, `reconcile.log`, `codex-sync.log` — the first three are dated per day, the last two are not).
+Everything lives under one data directory: SQLite (`longhand.db`, plus its WAL/SHM files), the ChromaDB vector store (`chroma/`), `config.json`, a project-path cache (`cache/jsonl_project_map.json`), the update-check cache (`update-check.json`), the ingest lockfile (`.ingest.lock`, mode 0600), and `logs/` (`hook-errors-YYYY-MM-DD.log`, `background-ingest-YYYY-MM-DD.log`, `background-backfill-YYYY-MM-DD.log`, since 1.3.1 `live-retry-YYYY-MM-DD.log` and `session-retry-YYYY-MM-DD.log`, then `reconcile.log` and `codex-sync.log` — the dated ones start a new file each day, the last two don't). Since 1.3.1, `live-retry/` and `session-retry/` hold a PID marker (mode 0600) for each busy-lock retry that is still waiting for the ingest lock.
 
-Once backups are on (1.3.0+), four more entries appear: `backup/` (the clone, unless `backup init --path` put it elsewhere), `backup-state.json` (per-session marks from the last run, mode 0600, never in the repository), `backup.lock` (held for the duration of a run), and `logs/backup.log` (auto-mode outcomes and failures).
+Once backups are on (1.3.0+), four more entries appear: `backup/` (the clone, unless `backup init --path` put it elsewhere), `backup-state.json` (per-session marks from the last run, mode 0600, never in the repository), `backup.lock` (held for the duration of a run), and `logs/backup.log` (auto-mode outcomes and failures). `restore` creates `backup/` and `backup-state.json` too, even where backups were never turned on, and uses a transient `backup-restore/` while it joins split parts.
 
 Resolution order (one rule for most of Longhand, *since v0.13.0*): an explicit `--data-dir` flag > the **`LONGHAND_DATA_DIR`** environment variable > `~/.longhand`. Because child processes inherit the environment variable, setting it relocates the store for the CLI, the hooks, spawned background workers, and the MCP server in one move — and the optional launchd reconciler bakes the resolved path into its plist. `longhand doctor` prints the resolved directory and which source won.
 
 **The exception to that one rule:**
-- **`longhand config --set`** always writes `~/.longhand/config.json`, ignoring both `--data-dir` and `LONGHAND_DATA_DIR` — while the hooks and every reader load the config from the *resolved* data directory. On a relocated store, `config --set` edits a file nothing actually reads ([#96](https://github.com/Wynelson94/longhand/issues/96)). Edit the config file directly in the relocated directory as a workaround. Since `config --set` is the one place that doesn't follow `LONGHAND_DATA_DIR` either, that variable — not `--data-dir` — is still the one thing that reaches every *other* entry point (hooks, MCP servers, spawned background workers, the launchd reconciler) — as long as that process actually sees it. Claude Desktop is a GUI app that doesn't read your shell profile, and `mcp install` writes no `env` block, so add `LONGHAND_DATA_DIR` to the `env` of its `longhand` entry by hand.
+- **`longhand config --set`** always writes `~/.longhand/config.json`, ignoring both `--data-dir` and `LONGHAND_DATA_DIR` — while the hooks and every reader load the config from the *resolved* data directory. On a relocated store, `config --set` edits a file nothing actually reads ([#96](https://github.com/Wynelson94/longhand/issues/96)). Edit the config file directly in the relocated directory as a workaround. Since `config --set` is the one place that doesn't follow `LONGHAND_DATA_DIR` either, that variable — not `--data-dir` — is still the one thing that reaches the hooks, the MCP servers, and the launchd reconciler — as long as that process actually sees it. Spawned background workers are the exception: since 1.3.1 they start with `LONGHAND_DATA_DIR` set to the spawning process's resolved directory, so a `--data-dir` reaches them too. Claude Desktop is a GUI app that doesn't read your shell profile, and `mcp install` writes no `env` block, so add `LONGHAND_DATA_DIR` to the `env` of its `longhand` entry by hand.
 
 A narrower related point: `ingest`'s own `--data-dir` doesn't need to "carry into" registration anywhere, because `ingest` never registers hooks or an MCP server — only `setup` does both (ingest *and* registration) in one command, and setup's own `doctor` step at the end checks the default/env-resolved store like any other `doctor` call, not whatever `--data-dir` setup itself was passed. The other direction matters too: `setup --data-dir` isn't carried into the hooks or the MCP server it registers — their commands (`<path>/longhand ingest-session`, `ingest-live`, `__prompt-hook-run`, `mcp-server`) carry no `--data-dir` — so future sessions land in the default/env store unless `LONGHAND_DATA_DIR` is set where those processes run.
 
@@ -75,7 +79,7 @@ The data directory is *meant* to be `0700` (owner-only): `LonghandStore`'s own s
 - **`CODEX_HOME`** — override where Codex capture looks for rollouts (default `~/.codex`; scans both its `sessions` and `archived_sessions` subdirectories). `codex-sync --codex-home` overrides it per-invocation.
 - **`LONGHAND_NO_UPDATE_CHECK=1`** — disable the once-daily version check against pypi.org entirely: no cache reads, no hint, no network refresh.
 
-Without that opt-out, the version check is **not** limited to the interactive CLI the way earlier docs claimed. It's excluded only from the hidden hook/plumbing entry points (`ingest-session`, `ingest-live`, `__prompt-hook-run`, `mcp-server`, `context`, `backfill-episodes`). `shared-mcp`, `mcp serve`, and `demo` are ordinary top-level commands, so a refresh (respecting the 24-hour cache TTL) fires when *they* exit too — including the scheduled reconciler's `reconcile --fix`, at most once per 24 hours in practice since it just reuses the cache. `longhand doctor` is the one exception in the other direction: it forces a fresh check on every run, regardless of the cache ([#101](https://github.com/Wynelson94/longhand/issues/101)). The only thing ever transmitted is the HTTPS request to pypi.org itself.
+Without that opt-out, the version check is **not** limited to the interactive CLI the way earlier docs claimed. It's excluded only from the hidden hook/plumbing entry points (`ingest-session`, `ingest-live`, `__prompt-hook-run`, `mcp-server`, `context`, `backfill-episodes`). `shared-mcp`, `mcp serve`, and `demo` are ordinary top-level commands, so a refresh (respecting the 24-hour cache TTL) fires when *they* exit too — including the scheduled reconciler's `reconcile --fix`, at most once per 24 hours in practice since it just reuses the cache. So does a background `ingest` that recall spawns when no project matches — the prompt hook's recall included — since `ingest` isn't on the excluded list. `longhand doctor` is the one exception in the other direction: it forces a fresh check on every run, regardless of the cache ([#101](https://github.com/Wynelson94/longhand/issues/101)). The only thing ever transmitted is the HTTPS request to pypi.org itself.
 
 ## Embedding model
 

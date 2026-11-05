@@ -4,7 +4,7 @@ Longhand exposes **13 active tools** to Claude agents via the MCP protocol. Six 
 
 If you're writing prompts or building agents that talk to Longhand, the decision tree below is the most important section. Wrong tool choice is the biggest source of wasted tokens in recall flows.
 
-*Current as of v1.3.0.* Using Codex too? The four-tool **[shared server](#the-shared-server-longhand-shared-mcp)** is documented below.
+*Current as of v1.3.1.* Using Codex too? The four-tool **[shared server](#the-shared-server-longhand-shared-mcp)** is documented below.
 
 ---
 
@@ -156,7 +156,7 @@ Grouped by use case.
 |------|---------|
 | `list_plans` | Every Write/Edit to `~/.claude/plans/*.md` across your history, newest first — pair with `replay_file` to reconstruct an earlier version of a plan. |
 | `get_stats` | Counts only — `sessions`, `events`, `tool_calls`, `thinking_blocks`, `file_edits`, `projects`, `episodes`, `resolved_episodes`, `low_confidence_episodes`, `resolved_rate_pct`, `outcomes`, `git_operations`, `git_commits`, `segments`, and the vector count for the *events* collection specifically (not sessions/projects/segments/episodes). There is no `unresolved_episodes` field — derive it as `episodes - resolved_episodes - low_confidence_episodes` if you need it. **No byte sizes and no `data_dir`** — use `longhand doctor` for storage footprint in bytes. Health check; uncapped output. |
-| `reconcile` | Re-ingest on-disk transcripts missing from the index (self-heal after a staleness banner). Dry run by default since 1.0 — **pass `fix: true`** to apply. With a Codex home present it also reports and, with `fix`, captures Codex rollouts and finalizes the quiet ones (`codex_on_disk`, `codex_pending`, `codex_skipped_subagents`, `codex_oversize`, `codex_ingested`, `codex_deferred`, and since 1.2.0 `codex_unfinalized`, `codex_settling`, `codex_finalized`). |
+| `reconcile` | Re-ingest on-disk transcripts missing from the index (self-heal after a staleness banner) and, since 1.3.1, transcripts that grew after their last full ingest and have been quiet for 30+ minutes — a turn the session's own hooks never captured (`changed_count`; ones still being written are only counted, as `settling_count`). Dry run by default since 1.0 — **pass `fix: true`** to apply. With a Codex home present it also reports and, with `fix`, captures Codex rollouts and finalizes the quiet ones (`codex_on_disk`, `codex_pending`, `codex_skipped_subagents`, `codex_oversize`, `codex_ingested`, `codex_deferred`, and since 1.2.0 `codex_unfinalized`, `codex_settling`, `codex_finalized`). |
 
 ---
 
