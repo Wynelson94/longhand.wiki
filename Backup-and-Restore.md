@@ -1,6 +1,6 @@
 # Backup & Restore
 
-*Current as of v1.3.1.* The repo copy of this guide is [`docs/backup.md`](https://github.com/Wynelson94/longhand/blob/main/docs/backup.md).
+*Current as of v1.3.2.* The repo copy of this guide is [`docs/backup.md`](https://github.com/Wynelson94/longhand/blob/main/docs/backup.md).
 
 Longhand keeps your whole history in one SQLite file. On most machines that
 is the only copy: Claude Code deletes old transcripts, and most sessions in a

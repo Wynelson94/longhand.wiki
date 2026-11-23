@@ -4,10 +4,10 @@ Five minutes from clone to your first `longhand recall` returning a real answer 
 
 ## Requirements
 
-- **Python 3.10 or higher** — check with `python3 --version`
+- **Python 3.10–3.14** — check with `python3 --version`. 3.15 can't install Longhand yet: `onnxruntime`, which `chromadb` requires, has no 3.15 build, so pip finds nothing to install (see the [README](https://github.com/Wynelson94/longhand#readme)).
 - **Claude Code** installed and used at least once (Longhand reads from `~/.claude/projects/`)
-- **macOS or Linux — Windows is not supported; use WSL2.** A non-blocking `windows-latest × py3.12` CI leg exists (`continue-on-error`, so it never blocks a merge), but it currently fails in core tests, not just native-dependency edge cases (18 core-test failures per run as of 1.3.1 — the 12 seen since at least v1.2.1, plus 6 backup tests added in 1.3.0 — [#112](https://github.com/Wynelson94/longhand/issues/112)). The workflow's own written policy is explicit: "red in core → keep the job, claim nothing" — hence no support claim. The launchd background reconciler is macOS-only regardless.
-- **Disk:** typical users need 200–400MB; heavy daily use can reach several GB (the author's own store: 5.9 GB SQLite + 1.6 GB Chroma = ~7.5GB for 792 sessions, roughly 9.5MB per session, measured 2026-09-27 — SQLite + Chroma together). The ~80MB embedding model download is cached separately, outside the data directory.
+- **macOS or Linux — Windows is not supported; use WSL2.** A non-blocking `windows-latest × py3.12` CI leg exists (`continue-on-error`, so it never blocks a merge), but it currently fails in core tests, not just native-dependency edge cases (18 core-test failures per run as of 1.3.2 — the 12 seen since at least v1.2.1, plus 6 backup tests added in 1.3.0 — [#112](https://github.com/Wynelson94/longhand/issues/112)). The workflow's own written policy is explicit: "red in core → keep the job, claim nothing" — hence no support claim. The launchd background reconciler is macOS-only regardless.
+- **Disk:** typical users need 200–400MB; heavy daily use can reach several GB (the author's own store: 8.0 GB SQLite + 2.9 GB Chroma = ~10.8GB for 1,045 sessions, roughly 10.6MB per session, measured 2026-11-22 — SQLite + Chroma together). The ~80MB embedding model download is cached separately, outside the data directory.
 
 If you've never run Claude Code, there's nothing for Longhand to ingest. Come back after you've had a few sessions.
 

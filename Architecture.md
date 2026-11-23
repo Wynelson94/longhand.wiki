@@ -1,6 +1,6 @@
 # Architecture
 
-*Current as of v1.3.1.* How Longhand turns a directory of JSONL files into sub-second semantic recall over your entire Claude Code (and Codex) history.
+*Current as of v1.3.2.* How Longhand turns a directory of JSONL files into sub-second semantic recall over your entire Claude Code (and Codex) history.
 
 ## The pipeline
 
@@ -48,8 +48,8 @@ Running `analyze` on an archived Codex session is actively harmful, not just use
 
 `longhand/parser.py` enforces hard bounds — 500MB per session file, 50MB per JSONL line — and produces one `Event` per content block, with duplicate IDs disambiguated by a `#n` suffix.
 
-- **Skipped by design** (never stored, not even as unknown): `queue-operation`, `progress`, `last-prompt`, `mode`, `permission-mode`, `attachment`, `ai-title`, `agent-name`, `file-history-delta`.
-- **Preserved as known unknowns** (stored, not surfaced as drift): `summary`, `pr-link`, `worktree-state`, `frame-link`.
+- **Skipped by design** (never stored, not even as unknown): `queue-operation`, `progress`, `last-prompt`, `mode`, `permission-mode`, `attachment`, `ai-title`, `agent-name`, `file-history-delta`, and (since 1.3.2) Claude Code 2.1's request telemetry: `api-request`, `api-request-blob`, `api-request-shape`, `atis-latch`, `tools-used`.
+- **Preserved as known unknowns** (stored, not surfaced as drift): `summary`, `pr-link`, `worktree-state`, `frame-link`, and (since 1.3.2) `custom-title`, `agent-setting`, `relocated`, `cost-state`.
 - Error detection and git-operation extraction both work at per-event granularity — the former during parsing itself, the latter as a pass over the parsed event list before analysis runs.
 - The project directory is inferred as the most common working directory across the session's events that resolves to an actual project root, ignoring `$HOME`. Discovery skips anything under a `subagents/` directory and pytest temp-directory leftovers — so a subagent's own transcript file is never discovered as a separate session in its own right.
 
@@ -80,7 +80,7 @@ Data-dir resolution: an explicit flag, then `LONGHAND_DATA_DIR`, then `~/.longha
 5. Embeds a whole-session summary.
 6. Stamps the ingestion stage `analyzed`.
 
-`longhand analyze` (with or without `--all`) re-runs this over already-ingested sessions but **never re-embeds the events themselves** — it runs `analyze_session` directly on stored rows and never goes through `ingest_session`, the step that embeds events. Event vectors are written whenever a session goes through `ingest_session`: `ingest`, `setup`, and the SessionEnd hook do that for every session they ingest, `ingest --force` for already-indexed ones, and `reconcile --fix`, `restore`, `codex-sync --semantic`, and the finalizer only for the sessions they pick up. With `--all` specifically, `analyze` additionally clears and rebuilds the *episode* vector collection from current SQLite rows, since a boundary-drawing change can otherwise leave stale embeddings under old episode IDs — but the rebuild recreates the Chroma collection without explicitly passing the CPU-pinned ONNX embedder, so it silently falls back to Chroma's default embedding function instead ([#98](https://github.com/Wynelson94/longhand/issues/98)). `longhand reattribute` re-derives just the project-ownership piece, independently, from the events table (so it still works on sessions whose transcript file has rotated off disk).
+`longhand analyze` (with or without `--all`) re-runs this over already-ingested sessions but **never re-embeds the events themselves** — it runs `analyze_session` directly on stored rows and never goes through `ingest_session`, the step that embeds events. Event vectors are written whenever a session goes through `ingest_session`: `ingest`, `setup`, and the SessionEnd hook do that for every session they ingest, `ingest --force` for already-indexed ones, and `reconcile --fix`, `restore`, `codex-sync --semantic`, and the finalizer only for the sessions they pick up. With `--all` specifically, `analyze` additionally clears and rebuilds the *episode* vector collection from current SQLite rows, since a boundary-drawing change can otherwise leave stale embeddings under old episode IDs — and the rebuilt collection uses the same CPU-pinned ONNX embedder as every other collection (since 1.3.2; before that it silently fell back to Chroma's default embedding function, [#98](https://github.com/Wynelson94/longhand/issues/98)). `longhand reattribute` re-derives just the project-ownership piece, independently, from the events table (so it still works on sessions whose transcript file has rotated off disk).
 
 ---
 

@@ -1,6 +1,6 @@
 # Configuration
 
-*Current as of v1.3.1.* Longhand ships with sensible defaults. You can tune hook behavior, relevance thresholds, injection size, and opt-in redaction for your workflow.
+*Current as of v1.3.2.* Longhand ships with sensible defaults. You can tune hook behavior, relevance thresholds, injection size, and opt-in redaction for your workflow.
 
 ## Viewing current config
 
@@ -85,7 +85,7 @@ Without that opt-out, the version check is **not** limited to the interactive CL
 
 Not configurable. Every Chroma collection (events, sessions, projects, segments, episodes) shares one instance of Chroma's bundled `all-MiniLM-L6-v2`, run locally through ONNX on CPU — no GPU, no remote inference, no per-collection model loading. Documents are truncated to 2,000 characters before embedding (the full text is always retrievable from SQLite by ID); upserts batch at 500 documents at a time. The ~80MB model download is cached outside the data directory, at `~/.cache/chroma/onnx_models/all-MiniLM-L6-v2`, so moving or deleting `~/.longhand` doesn't re-trigger the download.
 
-**One exception:** `longhand analyze --all`'s episode-collection rebuild drops and recreates the `episodes` collection without explicitly passing the CPU-pinned embedder, so it falls back to Chroma's own default embedding function instead of the one every other collection uses ([#98](https://github.com/Wynelson94/longhand/issues/98)).
+**No exceptions since 1.3.2.** Before it, `longhand analyze --all`'s episode-collection rebuild and `VectorStore.reset()` recreated their collections without the CPU-pinned embedder, so they fell back to Chroma's own default embedding function ([#98](https://github.com/Wynelson94/longhand/issues/98), fixed by [#113](https://github.com/Wynelson94/longhand/pull/113)).
 
 ## MCP server settings
 

@@ -13,6 +13,9 @@ Expected. ChromaDB has to generate an embedding for every event on first ingest 
 ### Ingest crashes midway
 A crash mid-pipeline leaves that session's `ingestion_log` stage at `pending` rather than `analyzed`. `longhand reconcile` reports it under "partially indexed (ingest crashed mid-pipeline)"; `longhand reconcile --fix` re-ingests it from scratch using current logic. No manual file surgery needed — the source JSONL is untouched (Longhand never writes back to `~/.claude/projects/`), so re-ingesting is always safe to retry.
 
+### `doctor`'s "Transcript format" row names a Claude Code entry type
+Claude Code added an entry type Longhand has not dispositioned yet. The entries are preserved as `unknown` events with their raw JSON intact — nothing is lost. `pip install -U longhand` is doctor's own suggestion only when a newer release is already cached; otherwise it asks you to report the type on the issue tracker so it can be dispositioned in a future release. (Claude Code 2.1's request-telemetry types, such as `api-request` and `api-request-blob`, went through exactly this: 1.3.2 dispositions them, and upgrading clears the warning for rows already stored — no re-ingest needed.)
+
 ---
 
 ## Hooks

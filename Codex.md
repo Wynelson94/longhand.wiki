@@ -2,7 +2,7 @@
 
 **One archive for Claude Code and Codex.** From 1.1.0, Longhand captures Codex Desktop and Codex CLI threads (the "rollouts" under `~/.codex/sessions` and `~/.codex/archived_sessions` — or wherever `$CODEX_HOME` points) into the same `~/.longhand` archive the Claude Code hooks write. Codex sessions are namespaced `codex:<thread-id>`, so nothing collides, and a question asked in either client can be answered from work done in the other.
 
-*Current as of v1.3.1.* The repo copy of this guide is [`docs/codex.md`](https://github.com/Wynelson94/longhand/blob/main/docs/codex.md).
+*Current as of v1.3.2.* The repo copy of this guide is [`docs/codex.md`](https://github.com/Wynelson94/longhand/blob/main/docs/codex.md).
 
 ---
 
